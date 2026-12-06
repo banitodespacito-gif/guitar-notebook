@@ -193,6 +193,7 @@ async function destroy(item) {
   LIB.items.delete(item.id);
   emit(item.kind);
   if (item.kind === 'riff' && item.audio && assets) { try { await assets.delete(item.audio.id); } catch (e) { console.warn(e); } }
+  if (item.recs && assets) for (const r of item.recs) { try { await assets.delete(r.id); } catch (e) { console.warn(e); } }
   if (db) { try { await db.doc(COLS[item.kind] + '/' + item.id).delete(); } catch (e) { console.error(e); setStatus('error'); } }
   mirrorSoon();
 }

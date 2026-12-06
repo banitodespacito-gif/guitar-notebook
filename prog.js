@@ -6,7 +6,9 @@ const main = () => $('#main');
 
 /* ---------- playback ---------- */
 let player = null;
-function stopAll() { if (player) { player.sched.stop(); player.onStep && player.onStep(-1); player = null; } $$('.playing').forEach(e => e.classList.remove('playing')); }
+let recAudio = null, recLive = null;
+function stopRecAudio() { if (recAudio) { recAudio.el.pause(); recAudio.done && recAudio.done(); recAudio = null; } }
+function stopAll() { stopRecAudio(); if (recLive) { try { recLive.mr.stop(); } catch (e) {} } if (player) { player.sched.stop(); player.onStep && player.onStep(-1); player = null; } $$('.playing').forEach(e => e.classList.remove('playing')); }
 function parsePattern(s) { return (s || '').toUpperCase().replace(/[^DUX.\-]/g, '').split(''); }
 function playProg(p, onStep, once, opt) {
   stopAll();
@@ -36,6 +38,21 @@ function playProg(p, onStep, once, opt) {
   sched.start(() => eighth);
   return player;
 }
+async function playRec(r, btn, idle) {
+  try {
+    const url = await G.audioURL(r);
+    const el = new Audio(url);
+    recAudio = { id: r.id, el, done: () => { btn.textContent = idle; } };
+    btn.textContent = 'Stop';
+    el.onended = () => { if (recAudio && recAudio.el === el) { recAudio = null; btn.textContent = idle; } };
+    await el.play();
+  } catch (e) { console.error(e); btn.textContent = idle; recAudio = null; G.toast('This recording could not be played'); }
+}
+/* a recording that finished after you left the progression still gets saved to it */
+async function addRecTo(p, blob) {
+  try { const buf = await G.decodeBlob(blob); const a = await G.storeAudio(blob, 'recording', buf); p.recs = (p.recs || []).concat([{ id: a.id, mime: a.mime, wrapped: a.wrapped, size: a.size, dur: Math.round(buf.duration * 100) / 100, at: Date.now(), label: '' }]); G.save(p); G.toast('Recording saved to ' + G.title(p)); }
+  catch (e) { console.error(e); G.toast('The recording could not be saved'); }
+}
 Object.assign(G, { playProg, stopAll });
 
 /* ---------- list ---------- */
@@ -48,7 +65,7 @@ function viewProgs() {
       ${l.length ? `<ul class="plist">${l.map(p => `<li class="prow">
         <div class="pr-h"><a href="${G.href(p)}"><b>${esc(G.title(p))}</b></a>
           <span class="muted small">${G.tuningLine(p)}${p.bpm ? ' · ' + p.bpm + ' bpm' : ''}${p.key ? ' · ' + esc(p.key) : ''}${(p.tags || []).length ? ' · ' + p.tags.map(esc).join(', ') : ''}</span>
-          <button type="button" class="btn ghost sm" data-play="${p.id}">Play</button></div>
+          <span class="row gap">${(p.recs || []).length ? `<button type="button" class="btn ghost sm" data-hear="${p.id}">Hear recording</button>` : ''}<button type="button" class="btn ghost sm" data-play="${p.id}">Play</button></span></div>
         <a class="pr-s" href="${G.href(p)}" aria-label="Open ${esc(G.title(p))}">${p.items.map(i => `<span class="pr-c">${diagram(Object.assign({}, i, { capo: p.capo }))}<span>${esc(G.chordTitle(i, p.tuning, p.capo))}</span></span>`).join('') || '<span class="muted small">No chords yet</span>'}</a>
       </li>`).join('')}</ul>` : total ? `<div class="empty"><p>No progressions match these filters.</p></div>` :
         `<div class="empty"><p class="lead">Build loops from shapes you draw or chords you have saved.</p><div class="row gap"><a class="btn primary" href="#new-prog">New progression</a><button type="button" class="btn ghost" id="impQC">Import your Quiet Citadel loops</button></div></div>`}
@@ -56,6 +73,8 @@ function viewProgs() {
     G.bindFilters('prog', k => { draw(k); if (k) { const q = $('#fq-prog'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } });
     const imp = $('#impQC'); if (imp) imp.onclick = () => G.importDialog();
     main().onclick = e => {
+      const h = e.target.closest('[data-hear]');
+      if (h) { const p = G.get(h.dataset.hear); const r = (p.recs || [])[0]; if (!r) return; if (recAudio && recAudio.id === r.id) { stopRecAudio(); return; } stopAll(); playRec(r, h, 'Hear recording'); return; }
       const b = e.target.closest('[data-play]'); if (!b) return;
       if (player && player.id === b.dataset.play) { stopAll(); b.textContent = 'Play'; return; }
       $$('[data-play]').forEach(x => x.textContent = 'Play');
@@ -103,6 +122,7 @@ function viewProg(id, isNew) {
         <button type="button" class="btn ghost sm" id="pUndo">Undo</button><button type="button" class="btn ghost sm" id="pRedo">Redo</button>
         <span class="small muted">Drag chords to reorder. Tap the beat count to change it.</span>
       </div>
+      <section class="precs" id="pRecs"></section>
       <div class="pgrid">
         <div>
           <div class="fld"><span>Mood and tags</span><div id="pTags"></div></div>
@@ -136,7 +156,67 @@ function viewProg(id, isNew) {
       <span class="pc-a"><button type="button" class="lnk" data-edit="${it.k}">Edit</button><button type="button" class="lnk" data-cdup="${it.k}">Copy</button><button type="button" class="lnk" data-rm="${it.k}">Remove</button></span>
     </div>`;
   }
+  function drawRecs() {
+    const box = $('#pRecs'); if (!box) return;
+    const recs = p.recs || [];
+    box.innerHTML = `<div class="precs-h"><h2 class="sh">How it should sound</h2>
+        <div class="row gap wrap"><button type="button" class="btn ${recs.length ? 'ghost' : 'primary'} sm" id="prRec">${recLive ? 'Stop and save' : 'Record it'}</button>
+        <label class="btn ghost sm" for="prFile">Add a recording</label><input type="file" id="prFile" accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm" hidden></div></div>
+      ${recs.length ? `<ul class="prec-l">${recs.map((r, i) => `<li data-r="${i}"><button type="button" class="btn ghost sm" data-rp="${i}">Play</button>
+          <input type="text" class="prec-n" value="${esc(r.label || '')}" placeholder="Take ${i + 1}" aria-label="Name of this recording">
+          <span class="small muted mono">${G.fmtDur(r.dur)}</span><span class="small muted">${esc(fmtDate(r.at))}</span>
+          <button type="button" class="lnk small danger" data-rd="${i}">Delete</button></li>`).join('')}</ul>`
+        : `<p class="small muted">Play the progression the way it should go, strumming and all, so you can hear it again later. Recordings stay with this progression.</p>`}
+      <div id="prMsg"></div>`;
+    $('#prRec').onclick = toggleRec;
+    $('#prFile').onchange = e => { const f = e.target.files[0]; if (f) addRec(f); };
+    box.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => { const r = recs[+b.dataset.rp]; if (recAudio && recAudio.id === r.id) { stopRecAudio(); return; } stopAll(); playRec(r, b, 'Play'); });
+    box.querySelectorAll('.prec-n').forEach(inp => inp.oninput = () => { recs[+inp.closest('[data-r]').dataset.r].label = inp.value; persist(); });
+    box.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => {
+      const i = +b.dataset.rd, r = recs[i];
+      if (!confirm('Delete this recording? This cannot be undone.')) return;
+      if (recAudio && recAudio.id === r.id) stopRecAudio();
+      recs.splice(i, 1); p.recs = recs; persist(); drawRecs();
+      if (G.assets) G.assets.delete(r.id).catch(er => console.warn(er));
+    });
+  }
+  async function addRec(blob, name) {
+    const msg = $('#prMsg'); if (msg) msg.innerHTML = '<p class="small">Saving the recording…</p>';
+    try {
+      const buf = await G.decodeBlob(blob);
+      const a = await G.storeAudio(blob, name || blob.name || 'recording', buf);
+      p.recs = (p.recs || []).concat([{ id: a.id, mime: a.mime, wrapped: a.wrapped, size: a.size, dur: Math.round(buf.duration * 100) / 100, at: Date.now(), label: '' }]);
+      persist(); drawRecs();
+    } catch (e) {
+      console.error(e);
+      if (msg) msg.innerHTML = `<p class="note">The recording could not be saved${e.code === 'no-assets' ? ': storage is not available here' : ''}. Try again.</p>`;
+    }
+  }
+  async function toggleRec() {
+    if (recLive) { recLive.mr.stop(); return; }
+    stopAll();
+    let stream;
+    try { stream = await G.openMic(); }
+    catch (e) { const m = $('#prMsg'); if (m) m.innerHTML = `<p class="note">${G.STANDALONE ? 'The microphone is blocked for this site. Allow it in your browser settings, then press Record it again.' : 'This page cannot reach the microphone here. Record with your phone, then use Add a recording.'}</p>`; return; }
+    const mt = G.recMime(), mr = new MediaRecorder(stream, mt ? { mimeType: mt, audioBitsPerSecond: 160000 } : undefined), chunks = [], t0 = performance.now();
+    recLive = { mr };
+    mr.ondataavailable = ev => { if (ev.data.size) chunks.push(ev.data); };
+    mr.onstop = () => {
+      stream.getTracks().forEach(x => x.stop());
+      recLive = null;
+      const type = mr.mimeType || mt || 'audio/webm', blob = new Blob(chunks, { type });
+      if (blob.size < 2000) { drawRecs(); G.toast('The recording came out empty. Try again.'); return; }
+      if ($('#pRecs')) addRec(blob, 'recording'); else addRecTo(p, blob);
+    };
+    mr.start(500);
+    drawRecs();
+    const b = $('#prRec'); if (b) b.classList.add('live');
+    const tick = () => { const bb = $('#prRec'); if (!recLive || recLive.mr !== mr || !bb) return; bb.textContent = 'Stop and save · ' + G.fmtDur((performance.now() - t0) / 1000); requestAnimationFrame(tick); };
+    tick();
+  }
+
   function bind() {
+    drawRecs();
     $('#pName').oninput = e => { p.name = e.target.value; persist(); };
     $('#pTun').onchange = e => { if (e.target.value === '__own') return; mark(); p.tuning = snapTuning(G.tuningById(e.target.value)); persist(); render(); G.toast('Tuning changed for this progression. Shapes stay, so the notes changed.'); };
     $('#pCapo').onchange = e => { mark(); p.capo = +e.target.value; persist(); render(); };

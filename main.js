@@ -225,7 +225,7 @@ async function exportAll(withFiles) {
   if (withFiles) {
     out.audio = {};
     const ids = new Set();
-    items.forEach(v => { if (v.audio) ids.add(v.audio.id); });
+    items.forEach(v => { if (v.audio) ids.add(v.audio.id); (v.recs || []).forEach(r => ids.add(r.id)); });
     (out.calib || []).forEach(k => { if (k.audio) ids.add(k.audio.id); if (k.an) ids.add(k.an.id); });
     for (const id of ids) { try { const bl = await G.assetBlob(id); out.audio[id] = { type: bl.type, b64: await blobToB64(bl) }; } catch (e) { console.warn(e); } }
   }
@@ -249,6 +249,10 @@ async function restoreFile(f) {
     if (!cur) added++; else if ((v.updated || 0) > (cur.updated || 0)) updated++; else continue;
     if (v.audio && files[v.audio.id] && !(cur && cur.audio && cur.audio.id === v.audio.id)) {
       try { const nid = await keepFile(v.audio.id); if (nid) v.audio = Object.assign({}, v.audio, { id: nid }); } catch (er) { console.warn(er); }
+    }
+    if (Array.isArray(v.recs)) for (const r of v.recs) {
+      const had = cur && (cur.recs || []).some(x => x.id === r.id);
+      if (!had && files[r.id]) { try { const nid = await keepFile(r.id); if (nid) r.id = nid; } catch (er) { console.warn(er); } }
     }
     G.save(v, { keepTime: true, quiet: true });
   }

@@ -511,3 +511,16 @@ a.rowi:hover b { color: var(--accent); }
 .calib .miss { color: var(--ink-3); text-decoration: line-through; }
 .calib .extra { color: var(--clay); }
 .btn.live { background: var(--clay); border-color: var(--clay); color: var(--on-accent); }
+
+/* progression recordings */
+.precs { margin: 18px 0 6px; padding: 14px 16px; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-l); }
+.precs-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.precs-h .sh { margin: 0; color: var(--ink); font-size: 15.5px; }
+.precs > p { margin: 8px 0 0; }
+.prec-l { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.prec-l li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
+input[type=text].prec-n { flex: 1 1 140px; min-width: 0; border: 0; border-bottom: 1px solid transparent; background: transparent; border-radius: 0; padding: 4px 0; min-height: 0; box-shadow: none; }
+input[type=text].prec-n:focus { outline: none; border-bottom-color: var(--accent); }
+.lnk.danger { color: var(--clay); }
+.pr-h > .row { margin-left: auto; }
+.pr-h > .row .btn { margin-left: 0; }
