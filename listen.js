@@ -77,27 +77,32 @@
   }
 
   /* ---------- default settings; calibration searches over these ---------- */
+  /* starting settings: learnt on 6 Dec 2026 from 19 calibration takes (open D, capo 1, phone mic) */
   const DEFAULTS = {
-    fluxPeak: 0.06,   /* smallest audio onset peak that counts as a pick attack */
-    fluxRel: 1.5,     /* peak must stand this far above the local median */
-    onNew: 0.5,      /* model onset needed for a note at an attack */
-    onStrong: 0.8,    /* model onset strong enough without an audio attack (hammer-ons) */
-    rise: 0.06,       /* rise in note probability that marks a re-picked ringing string */
+    fluxPeak: 0.15,   /* smallest audio onset peak that counts as a pick attack */
+    fluxRel: 2.6,     /* peak must stand this far above the local median */
+    onNew: 0.42,      /* model onset needed for a note at an attack */
+    onStrong: 1.01,   /* model onset strong enough without an audio attack (above 1 = off) */
+    rise: 0.12,       /* rise in note probability that marks a re-picked ringing string */
     onRe: 0.7,        /* or a model onset this strong on that string */
-    sustain: 0.25,    /* note probability that keeps a note sounding */
-    minDur: 0.06,     /* seconds */
+    sustain: 0.38,    /* note probability that keeps a note sounding */
+    minDur: 0.1,      /* seconds */
     overtone: 0.75,   /* an octave or twelfth above a new note needs this share of its strength */
     neighbour: 0.7,   /* a semitone neighbour at the same attack needs this share */
-    relMax: 0.5,      /* at one attack, notes weaker than this share of the strongest are dropped */
+    relMax: 0.6,      /* at one attack, notes weaker than this share of the strongest are dropped */
     maxPoly: 6,
-    merge: 5          /* attacks closer than this many frames (58 ms each 5) count as one strum */
+    merge: 3,         /* attacks closer than this many frames (11.6 ms each) count as one */
+    onWin: 14,        /* frames after an attack to look for a note's onset */
+    aftWin: 18,       /* frames after an attack for the note to build up */
+    level: 0.38,      /* note probability a new note must reach */
+    glide: 1          /* drop the in-between notes of a slide */
   };
   const MODES = {
-    single: { maxPoly: 2, relMax: 0.6 },
-    mixed: {},
-    chords: { maxPoly: 6, relMax: 0.35, overtone: 0.85 }
+    single: { fluxRel: 1.2, rise: 0.18, onRe: 0.8, merge: 11, level: 0.46 },
+    mixed: { onNew: 0.7, onWin: 10 },
+    chords: { onNew: 0.3, rise: 0, onRe: 0.45, minDur: 0.04, overtone: 0, relMax: 0.2, merge: 8, onWin: 10, aftWin: 26, level: 0.2 }
   };
-  const SENS = { few: { onNew: 0.55, rise: 0.12, fluxPeak: 0.09 }, mid: {}, many: { onNew: 0.36, rise: 0.05, fluxPeak: 0.04 } };
+  const SENS = { few: { onNew: 0.07, level: 0.05, rise: 0.02 }, mid: {}, many: { onNew: -0.07, level: -0.05, rise: -0.03 } };
 
   function params(over) { return Object.assign({}, DEFAULTS, over || {}); }
 
@@ -137,17 +142,21 @@
     attacks.forEach((A, ai) => {
       const t = A.t, nextA = ai + 1 < attacks.length ? attacks[ai + 1].t : n;
       const cand = [];
+      /* look ahead for the onset and for the note to build up: low strings in a strum take up to 0.2 s */
+      const onEnd = Math.min(n - 1, t + P.onWin, nextA - 1), aftEnd = Math.min(n, t + P.aftWin, nextA + 1);
       for (let p = plo; p <= phi; p++) {
-        let on = 0; for (let k = Math.max(0, t - 3); k <= Math.min(n - 1, t + 3); k++) if (O[k][p] > on) on = O[k][p];
-        const before = avg(p, t - 6, t - 1), after = avg(p, t + 1, t + 5), rise = after - before;
-        const ringing = before >= P.sustain;
+        let on = 0; for (let k = Math.max(0, t - 2); k <= onEnd; k++) if (O[k][p] > on) on = O[k][p];
+        const need = A.soft ? P.onStrong : P.onNew;
+        if (on < need) continue;
+        let after = 0, peakF = t + 1;
+        for (let k = t + 1; k < aftEnd - 1; k++) { const v = (F[k - 1][p] + F[k][p] + F[k + 1][p]) / 3; if (v > after) { after = v; peakF = k; } }
+        const before = avg(p, t - 6, t - 1), rise = after - before;
+        if (after < P.level) continue;
         const pv = active.get(p);
         if (pv && t - pv.startF < 10) continue; /* same pitch picked up again inside 0.12 s: the same attack */
-        const need = A.soft ? P.onStrong : P.onNew;
-        if (on < need || after < P.sustain * 0.8) continue;
         /* a string still ringing from before counts again only with a clear rise or a strong onset */
-        if (ringing && !(rise >= P.rise || on >= P.onRe)) continue;
-        cand.push({ p, on, after, rise, s: on * 0.6 + after * 0.4 + Math.max(0, rise) * 0.4 });
+        if (before >= P.sustain && !(rise >= P.rise || on >= P.onRe)) continue;
+        cand.push({ p, on, after, rise, peakF, s: on * 0.6 + after * 0.4 + Math.max(0, rise) * 0.4 });
       }
       if (!cand.length) return;
       const mx = Math.max(...cand.map(c => c.s));
@@ -160,12 +169,28 @@
       keep.forEach(c => {
         const prev = active.get(c.p);
         if (prev && prev.endF > t) prev.endF = t; /* re-picked: close the earlier note */
-        const e = end(c.p, t);
+        const e = end(c.p, Math.max(t, c.peakF - 2));
         const note = { startF: t, endF: e, p: c.p + 21, on: c.on, amp: c.after, rise: c.rise, attack: A.v, soft: !!A.soft };
         active.set(c.p, note); notes.push(note);
       });
       void nextA;
     });
+    /* slides pass through the frets in between: a short note a semitone from the next one,
+       or a semitone pair at one attack where one dies at once, is the slide, not a played note */
+    if (P.glide) {
+      notes.sort((a, b) => a.startF - b.startF || a.p - b.p);
+      const drop = new Set(), G = Math.round(0.16 * FPS);
+      notes.forEach((x, i) => {
+        for (let j = i + 1; j < notes.length && notes[j].startF - x.startF <= G; j++) {
+          const y = notes[j];
+          if (Math.abs(y.p - x.p) !== 1 || drop.has(y)) continue;
+          const dx = x.endF - x.startF, dy = y.endF - y.startF;
+          if (y.startF === x.startF) { if (Math.min(dx, dy) < 0.25 * FPS) drop.add(dx < dy ? x : y); }
+          else if (dx < G && y.startF - x.startF < G) drop.add(x);
+        }
+      });
+      for (let i = notes.length - 1; i >= 0; i--) if (drop.has(notes[i])) notes.splice(i, 1);
+    }
     /* contour: pitch in thirds of a semitone, relative to the note, per frame */
     const out = [];
     notes.forEach(N => {
@@ -228,10 +253,15 @@
     rise: [0, 0.04, 0.08, 0.12, 0.18, 0.25],
     onRe: [0.45, 0.55, 0.6, 0.7, 0.8, 1.01],
     sustain: [0.2, 0.25, 0.3, 0.38],
-    overtone: [0.3, 0.5, 0.6, 0.75, 0.9, 1.1],
-    neighbour: [0.5, 0.7, 0.9],
+    overtone: [0, 0.3, 0.5, 0.6, 0.75, 0.9, 1.1],
+    neighbour: [0.5, 0.7, 0.9, 1.1],
     relMax: [0.2, 0.3, 0.45, 0.6, 0.75],
-    merge: [3, 5, 7]
+    merge: [3, 5, 8, 11],
+    onWin: [3, 6, 10, 14],
+    aftWin: [5, 10, 18, 26],
+    level: [0.2, 0.25, 0.3, 0.38, 0.46],
+    glide: [0, 1],
+    minDur: [0.04, 0.06, 0.1, 0.14, 0.2]
   };
   /* takes: [{an, onset, ref:[{t,p}], lo, hi}] ; returns best settings and the score before and after */
   function tune(takes, start, onStep) {
@@ -265,16 +295,31 @@
   }
 
   /* settings for one run: calibrated profile (or defaults), then the kind of playing, then detail */
+  const PROFILE_V = 2;
   function settingsFor(profile, mode, sens) {
-    const P = params(profile && profile.params);
-    if (!profile || !profile.params) Object.assign(P, MODES[mode] || {}, SENS[sens] || {});
-    else {
-      if (mode === 'single') Object.assign(P, { maxPoly: 2 });
-      if (mode === 'chords') Object.assign(P, { maxPoly: 6, relMax: Math.min(P.relMax, 0.35) });
-      if (sens === 'few') Object.assign(P, { onNew: P.onNew + 0.07, rise: P.rise + 0.04 });
-      if (sens === 'many') Object.assign(P, { onNew: Math.max(0.2, P.onNew - 0.07), rise: Math.max(0, P.rise - 0.03) });
-    }
+    const ok = profile && profile.v === PROFILE_V;
+    let P;
+    if (ok && profile.modes && profile.modes[mode]) P = params(profile.modes[mode]);
+    else if (ok && profile.params) P = Object.assign(params(profile.params), MODES[mode] || {});
+    else P = Object.assign(params(), MODES[mode] || {});
+    const d = SENS[sens] || {};
+    Object.keys(d).forEach(k => { P[k] = Math.max(0, P[k] + d[k]); });
     return P;
+  }
+
+  /* learn from takes: settings for all takes, then for each kind of playing on its own takes */
+  function learn(takes, onStep) {
+    const g = tune(takes, null, onStep);
+    const modes = {}, groups = {};
+    takes.forEach(k => { (groups[k.mode || 'mixed'] = groups[k.mode || 'mixed'] || []).push(k); });
+    Object.keys(groups).forEach(m => {
+      const a = tune(groups[m], g.params, onStep), b = tune(groups[m], settingsFor(null, m, 'mid'), onStep);
+      modes[m] = (b.after > a.after ? b : a).params;
+    });
+    const total = pick => { let tp = 0, nd = 0, nr = 0; takes.forEach(k => { const P = pick(k); const det = decode(k.an, k.onset, P, k.lo, k.hi).map(x => ({ t: x.startTimeSeconds, p: x.pitchMidi })); const s = score(k.ref, det); tp += s.tp; nd += det.length; nr += k.ref.length; }); const pr = nd ? tp / nd : 0, rc = nr ? tp / nr : 0; return pr + rc ? 2 * pr * rc / (pr + rc) : 0; };
+    const before = total(k => settingsFor(null, k.mode, 'mid'));
+    const after = total(k => modes[k.mode || 'mixed']);
+    return { v: PROFILE_V, params: g.params, modes, before, after };
   }
 
   /* compact storage of the model output: bytes 0-255, base64 */
@@ -301,5 +346,5 @@
     return { an: { frames, onsets, contours }, onset: { flux } };
   }
 
-  root.GLListen = { FPS, onsetCurve, tuningCents, decode, score, tune, params, settingsFor, shiftPitch, pack, unpack, DEFAULTS, MODES, SENS, SEARCH };
+  root.GLListen = { FPS, PROFILE_V, onsetCurve, tuningCents, decode, score, tune, learn, params, settingsFor, shiftPitch, pack, unpack, DEFAULTS, MODES, SENS, SEARCH };
 })(typeof window !== 'undefined' ? window : globalThis);

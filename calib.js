@@ -64,16 +64,20 @@ function refOf(test, tuning, capo) {
 }
 function tabText(test, tuning, capo) {
   const names = tuning.notes.map(m => G.pcName(m + (capo || 0)));
-  const rows = [0, 1, 2, 3, 4, 5].map(() => '');
-  test.steps.forEach(st => {
-    const ns = stepNotes(st), tech = stepTech(st);
-    const cell = [0, 1, 2, 3, 4, 5].map(s => { const x = ns.find(q => q[0] === s); return x ? (tech === 'h' || tech === 'p' ? tech : tech === 's' ? '/' : '') + x[1] : ''; });
-    const w = Math.max(1, ...cell.map(c => c.length));
-    for (let s = 0; s < 6; s++) rows[s] += cell[s].padEnd(w, '-') + '--';
-  });
-  const out = [];
-  for (let s = 5; s >= 0; s--) out.push(names[s].padEnd(2) + '|-' + rows[s] + '|');
-  return out.join('\n');
+  const blocks = [], per = 8;
+  for (let i0 = 0; i0 < test.steps.length; i0 += per) {
+    const rows = [0, 1, 2, 3, 4, 5].map(() => '');
+    test.steps.slice(i0, i0 + per).forEach(st => {
+      const ns = stepNotes(st), tech = stepTech(st);
+      const cell = [0, 1, 2, 3, 4, 5].map(s => { const x = ns.find(q => q[0] === s); return x ? (tech === 'h' || tech === 'p' ? tech : tech === 's' ? '/' : '') + x[1] : ''; });
+      const w = Math.max(1, ...cell.map(c => c.length));
+      for (let s = 0; s < 6; s++) rows[s] += cell[s].padEnd(w, '-') + '--';
+    });
+    const out = [];
+    for (let s = 5; s >= 0; s--) out.push(names[s].padEnd(2) + '|-' + rows[s] + '|');
+    blocks.push(out.join('\n'));
+  }
+  return blocks.join('\n\n');
 }
 function playTest(test, tuning, capo) {
   const c = G.actx(); if (!c) { G.toast('Audio is not available here'); return 0; }
@@ -123,7 +127,7 @@ function viewCalibrate() {
     const P = PROFILE;
     el.innerHTML = `<div class="cal-sum">
       <div><h2 class="sh">Your settings</h2>
-      ${P && P.params ? `<p>Learnt from ${P.takes} take${P.takes === 1 ? '' : 's'} on ${esc(fmtDate(P.at))}. On those takes, the share of notes it gets right went from ${pct(P.before)} with the starting settings to ${pct(P.after)}.</p>
+      ${P && P.params && P.v === window.GLListen.PROFILE_V ? `<p>Learnt from ${P.takes} take${P.takes === 1 ? '' : 's'} on ${esc(fmtDate(P.at))}. On those takes it gets ${pct(P.after)} of notes right, against ${pct(P.before)} with the starting settings. It keeps separate settings for single notes, mixed playing and strummed chords.</p>
         <p class="small muted">Every transcription now uses these settings.</p>`
         : `<p>${n >= 3 ? 'Not learnt yet.' : n ? `Settings are learnt from three takes or more, so ${3 - n} more to go. Different tests teach it different things.` : 'No takes yet. Start with the first two tests. Each take takes about half a minute to check.'}</p>`}
       <p class="small muted">${n} take${n === 1 ? '' : 's'} saved${guitarPitch()}.</p></div>
@@ -169,6 +173,7 @@ function viewCalibrate() {
     await loadProfile();
     try { takes = await listTakes(); } catch (e) { console.warn(e); }
     drawProfile(); drawTakes();
+    if (takes.length >= 3 && !(PROFILE && PROFILE.v === window.GLListen.PROFILE_V)) learn(false);
   };
   load();
 
@@ -273,7 +278,7 @@ function viewCalibrate() {
     const usable = takes.filter(k => k.an && k.an.id && k.ref && k.ref.length);
     if (!usable.length) return;
     const note = document.createElement('p'); note.className = 'small'; el.appendChild(note);
-    note.textContent = 'Learning from ' + usable.length + ' take' + (usable.length > 1 ? 's' : '') + '…';
+    note.textContent = 'Learning from ' + usable.length + ' take' + (usable.length > 1 ? 's' : '') + '. This can take half a minute…';
     try {
       const L = window.GLListen, data = [];
       for (const k of usable) {
@@ -282,17 +287,17 @@ function viewCalibrate() {
         data.push({ an: u.an, onset: u.onset, ref: k.ref, lo: j.lo, hi: j.hi, k });
       }
       await new Promise(r => setTimeout(r, 30));
-      const res = L.tune(data, null);
+      const res = L.learn(data.map(d => Object.assign(d, { mode: d.k.mode })));
       /* refresh every take's score with the learnt settings */
       data.forEach(d => {
-        const det = L.decode(d.an, d.onset, res.params, d.lo, d.hi).map(x => ({ t: x.startTimeSeconds, p: x.pitchMidi }));
+        const det = L.decode(d.an, d.onset, res.modes[d.k.mode] || res.params, d.lo, d.hi).map(x => ({ t: x.startTimeSeconds, p: x.pitchMidi }));
         const sc = L.score(d.ref, det);
         d.k.latest = { tp: sc.tp, extra: sc.extra, missed: sc.missed, f1: Math.round(sc.f1 * 1000) / 1000 };
         d.k.pairs = pairsOf(sc);
         G.db.doc(COL + '/' + d.k.id).set(JSON.parse(JSON.stringify(d.k))).catch(e => console.warn(e));
       });
       const prev = PROFILE;
-      PROFILE = { params: res.params, before: res.before, after: res.after, takes: usable.length, at: Date.now() };
+      PROFILE = { v: res.v, params: res.params, modes: res.modes, before: res.before, after: res.after, takes: usable.length, at: Date.now() };
       await G.db.doc(COL + '/profile').set(PROFILE);
       note.remove(); drawProfile(); drawTakes();
       if (manual || !prev) G.toast(`Settings learnt from ${usable.length} take${usable.length > 1 ? 's' : ''}: ${pct(res.before)} right before, ${pct(res.after)} now`);

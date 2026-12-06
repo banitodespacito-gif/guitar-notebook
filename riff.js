@@ -574,7 +574,7 @@ function viewRiff(id, mode) {
     const d = G.dialog({
       title: 'Transcribe to tab',
       body: `<p>The page listens to the recording with Basic Pitch, an open model from Spotify that runs here in your browser, then picks strings and frets for ${esc(tLabel(r.tuning))}${r.capo ? ' with capo ' + r.capo : ''}.</p>
-        <p class="small muted">${G.calibProfile && G.calibProfile() ? 'It uses the settings learnt from your calibration takes.' : 'It has not been calibrated to your guitar yet. <a href="#calibrate">Calibrate</a> with a few test riffs to cut wrong notes.'} Hammer-ons, slides and bends are guesses and are marked so you can check them.</p>
+        <p class="small muted">${G.calibProfile && G.calibProfile() && G.calibProfile().v === window.GLListen.PROFILE_V ? 'It uses the settings learnt from your calibration takes.' : 'It has not been calibrated to your guitar yet. <a href="#calibrate">Calibrate</a> with a few test riffs to cut wrong notes.'} Hammer-ons, slides and bends are guesses and are marked so you can check them.</p>
         <label class="fld">What you played<select id="txMode"><option value="single">Single notes, one string at a time</option><option value="mixed">Mixed: notes, let-ring, a few chords</option><option value="chords">Mostly strummed chords</option></select></label>
         <label class="fld">Detail<select id="txSens"><option value="few">Fewer notes, only clear ones</option><option value="mid" selected>Balanced</option><option value="many">More notes, including quiet ones</option></select></label>
         <label class="fld">Highest fret to use<select id="txMax"><option value="7">7</option><option value="12" selected>12</option><option value="15">15</option><option value="20">20</option></select></label>
@@ -653,7 +653,7 @@ async function hear(buf, tuning, capo, opt, say, cancelled, keep) {
   const lo = Math.min(...open), hi = Math.max(...open) + (opt.maxFret || 15);
   const notes = L.decode(an, onset, P, lo, hi);
   notes.forEach(n => { n.startTimeSeconds *= rate; n.durationSeconds *= rate; });
-  return { notes, cents: rate === 1 ? 0 : cents, measured: cents, rate, backend: an.backend, calibrated: !!(profile && profile.params), lo, hi, packed: keep ? L.pack(an, onset) : null };
+  return { notes, cents: rate === 1 ? 0 : cents, measured: cents, rate, backend: an.backend, calibrated: !!(profile && profile.v === window.GLListen.PROFILE_V), lo, hi, packed: keep ? L.pack(an, onset) : null };
 }
 G.hear = hear;
 /* microphone with the phone's voice processing switched off: it damps and smears guitar notes */
