@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guitar notebook</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#F3EEE4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Notebook">
+</head>
+<body>
+<div class="app">
+  <aside class="rail" id="rail" aria-label="Notebook"></aside>
+  <div>
+    <header class="top" id="top"></header>
+    <main id="main"><div class="page"><p class="muted">Opening your library…</p></div></main>
+  </div>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<div id="layer"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="local.js"></script>
+<script src="core.js"></script>
+<script src="chord.js"></script>
+<script src="views.js"></script>
+<script src="prog.js"></script>
+<script src="riff.js"></script>
+<script src="listen.js"></script>
+<script src="calib.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
