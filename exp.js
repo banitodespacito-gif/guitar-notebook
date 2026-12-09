@@ -159,7 +159,8 @@ function viewExperimental() {
 }
 const progTabs = cur => `<div class="seg xp-tabs" role="tablist" aria-label="Progression lists">
     <a role="tab" href="#progressions" aria-selected="${cur === 'mine'}" class="${cur === 'mine' ? 'on' : ''}">My progressions</a>
-    <a role="tab" href="#experimental" aria-selected="${cur === 'exp'}" class="${cur === 'exp' ? 'on' : ''}">Experimental progressions${(() => { const n = EXP.filter(e => stateOf(e).s === 'open').length; return n ? ' <span class="xp-count">' + n + '</span>' : ''; })()}</a>
+    <a role="tab" href="#engine" aria-selected="${cur === 'engine'}" class="${cur === 'engine' ? 'on' : ''}">Engine</a>
+    <a role="tab" href="#experimental" aria-selected="${cur === 'exp'}" class="${cur === 'exp' ? 'on' : ''}">Experimental${(() => { const n = EXP.filter(e => stateOf(e).s === 'open').length; return n ? ' <span class="xp-count">' + n + '</span>' : ''; })()}</a>
   </div>`;
 Object.assign(G, { viewExperimental, progTabs, EXP });
 }

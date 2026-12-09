@@ -10,7 +10,7 @@ function refreshChrome() {
   const { tuning, capo } = G.current();
   $$('.tunbtn').forEach(b => { b.innerHTML = `<span class="tb-n">${esc(tuning.name)}</span><span class="tb-l mono">${esc(tLetters(tuning.notes))}${capo ? ' · capo ' + capo : ''}</span>`; });
   const sec = (location.hash.slice(1) || 'home').split('-')[0];
-  const map = { c: 'chords', p: 'progressions', experimental: 'progressions', r: 'riffs', l: 'collections', new: '', calibrate: 'riffs' };
+  const map = { c: 'chords', p: 'progressions', experimental: 'progressions', engine: 'progressions', r: 'riffs', l: 'collections', new: '', calibrate: 'riffs' };
   let cur = map[sec] !== undefined ? map[sec] : sec;
   if (sec === 'new') { const k = location.hash.slice(5); cur = k === 'chord' ? 'chords' : k === 'prog' ? 'progressions' : 'riffs'; }
   $$('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === cur ? 'page' : 'false'));
@@ -36,7 +36,7 @@ function route() {
   try {
     if (m) ({ c: G.viewChord, p: G.viewProg, r: G.viewRiff, l: G.viewCollection })[m[1]](m[2]);
     else ({
-      home: G.viewHome, chords: G.viewChords, progressions: G.viewProgs, experimental: G.viewExperimental, riffs: G.viewRiffs, collections: G.viewCollections, tunings: G.viewTunings, tools: G.viewTools, calibrate: G.viewCalibrate,
+      home: G.viewHome, chords: G.viewChords, progressions: G.viewProgs, experimental: G.viewExperimental, engine: G.viewEngine, riffs: G.viewRiffs, collections: G.viewCollections, tunings: G.viewTunings, tools: G.viewTools, calibrate: G.viewCalibrate,
       welcome: onboarding,
       'new-chord': () => G.viewChord(null, true), 'new-prog': () => G.viewProg(null, true), 'new-riff': () => G.viewRiff(null, 'riff'), 'new-tab': () => G.viewRiff(null, 'tab')
     }[h] || G.viewHome)();
