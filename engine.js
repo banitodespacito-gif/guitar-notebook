@@ -78,7 +78,7 @@ const DIATONIC = { 0: 'I', 2: 'ii', 4: 'iii', 5: 'IV', 7: 'V', 9: 'vi' };
 /* borrowed: [semis from major tonic, third, label, notes it may add] */
 const BORROWED = [
   [10, 'maj', 'bVII', [10]], [8, 'maj', 'bVI', [8, 3, 10]], [3, 'maj', 'bIII', [3, 10]], [5, 'min', 'iv', [8, 3]],
-  [0, 'min', 'i', [3, 10, 8]], [7, 'min', 'v', [10, 3]], [2, 'maj', 'II', [6]], [4, 'maj', 'III', [8]]
+  [0, 'min', 'i', [3, 10, 8]], [7, 'min', 'v', [10, 3]], [2, 'maj', 'II', [6]], [4, 'maj', 'III', [8]], [0, 'maj', 'I', [10]]
 ];
 const LABEL_PLAIN = {
   I: 'home chord', ii: 'two chord', iii: 'three chord', IV: 'four chord', V: 'five chord', vi: 'six chord (the sad home)',
@@ -124,6 +124,86 @@ const CORPUS = [
 /* de Clercq and Temperley 2011 rock corpus counts, divided by 40 */
 const ROCK = [['I', 'IV', 26], ['I', 'V', 18], ['I', 'bVII', 12], ['IV', 'I', 29], ['V', 'I', 20], ['bVII', 'I', 10], ['bVI', 'I', 5], ['vi', 'I', 4], ['ii', 'I', 3]];
 const LABELS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'bVII', 'bVI', 'bIII', 'iv', 'i', 'v', 'II', 'III'];
+/* Real songs, read from Hooktheory TheoryTabs and chord charts on 9 Dec 2026 (research/song-devices-and-tunings.txt).
+   Minor-key songs are converted to their relative major (i -> vi). Tokens: numeral, then colour (7 = the key's own seventh,
+   d7 = dominant seventh, maj7, add9, 9, sus2, sus4, add11, 6, 13), then /3 /5 /7 for the chord tone in the bass. */
+const SONGS = [
+  ['Adrianne Lenker', 'Anything', 'verse', 'I/5 vi7 IV9', 'bittersweet'], ['Adrianne Lenker', 'Anything', 'chorus', 'vi7 Imaj7/5 IV9', 'bittersweet'],
+  ['Adrianne Lenker', 'Come', 'pre-chorus', 'vi V IVmaj7 ii7', 'sad'], ['Adrianne Lenker', 'Donut Seam', 'verse', 'I V/3 vi IV Vadd11', 'bittersweet'],
+  ['Adrianne Lenker', 'Donut Seam', 'chorus', 'vi V/3 I IV ii', 'bittersweet'], ['Adrianne Lenker', 'Evol', 'chorus', 'IV ii/5 IV iiisus4', 'dreamy'],
+  ['Adrianne Lenker', 'Evol', 'verse', 'I iii/5 ii/5 bVII', 'dreamy'], ['Adrianne Lenker', 'not a lot, just forever', 'verse', 'IV iii vi iii', 'sad'],
+  ['Adrianne Lenker', 'not a lot, just forever', 'chorus', 'I vi V IV', 'bittersweet'], ['Adrianne Lenker', 'Ruined', 'verse', 'I vi7 IV V', 'sad'],
+  ['Adrianne Lenker', 'Ruined', 'chorus', 'V I vi7 IV', 'sad'], ['Adrianne Lenker', 'Sadness as a Gift', 'verse', 'I vi IV I', 'bittersweet'],
+  ['Adrianne Lenker', 'Symbol', 'chorus', 'Vadd11 iiadd11 Iadd9', 'dreamy'], ['Adrianne Lenker', 'Symbol', 'bridge', 'i bVImaj7 Iadd9 V/3', 'dark'],
+  ['Adrianne Lenker', 'Zombie Girl', 'chorus', 'I iii v IV', 'sad'],
+  ['Big Thief', 'Paul', 'verse', 'I IIId7 viadd9 IV Vd7', 'sad'], ['Big Thief', 'Masterpiece', 'chorus', 'IV I', 'bright'],
+  ['Big Thief', 'Not', 'verse', 'IV/5 vi I vi', 'dark'], ['Big Thief', 'Change', 'chorus', 'I IV/5 vi/5 V7/3 IV/5', 'bittersweet'],
+  ['Big Thief', 'Simulation Swarm', 'verse', 'I13 IV13 V13 IV13', 'dreamy'], ['Big Thief', 'Simulation Swarm', 'chorus', 'I6 viadd9 V9 IVmaj7', 'dreamy'],
+  ['Big Thief', 'Mythological Beauty', 'verse', 'I IV ii IV', 'bittersweet'], ['Big Thief', 'Shark Smile', 'chorus', 'I V/3 ii IV/5', 'bright'],
+  ['Big Thief', 'Cattails', 'verse', 'vi V vi IV I', 'bittersweet'], ['Big Thief', 'Cattails', 'chorus', 'IV V vi IV vi', 'sad'],
+  ['Big Thief', 'Time Escaping', 'chorus', 'IV/5 I bVIIsus2 I', 'dreamy'], ['Big Thief', 'Forgotten Eyes', 'verse', 'I IVadd9 I7/3 V', 'bright'],
+  ['Big Thief', 'Forgotten Eyes', 'chorus', 'I Id7 IVmaj7 I/3 ii7', 'bittersweet'], ['Big Thief', 'Dried Roses', 'verse', 'vi I IV vi IV', 'sad'],
+  ['Big Thief', 'Little Things', 'chorus', 'I V vi IVmaj7 V', 'bright'],
+  ['Black Country, New Road', 'The Place Where He Inserted the Blade', 'verse', 'I Id7 iv IV iv', 'bittersweet'],
+  ['Black Country, New Road', 'The Place Where He Inserted the Blade', 'chorus', 'I iii Id7 IV', 'bittersweet'],
+  ['Black Country, New Road', 'The Place Where He Inserted the Blade', 'pre-chorus', 'I iii IV', 'bittersweet'],
+  ['Black Country, New Road', 'For the Cold Country', 'verse', 'I vi7 I/5 IV', 'sad'], ['Black Country, New Road', 'Basketball Shoes', 'intro', 'I/7 vi IVsus2', 'sad'],
+  ['Black Country, New Road', 'Happy Birthday', 'verse', 'I IV bVII', 'bright'], ['Black Country, New Road', 'Good Will Hunting', 'chorus', 'V Iadd9', 'bright'],
+  ['Billie Eilish', 'Happier Than Ever', 'verse', 'I IIId7 vi IV', 'sad'], ['Billie Eilish', 'Happier Than Ever', 'chorus', 'Iadd9 IIId7 vi ii V', 'sad'],
+  ['Billie Eilish', "Halley's Comet", 'verse', 'I IIId7 vi IV', 'sad'], ['Billie Eilish', 'Getting Older', 'chorus', 'I iii/5 vi V IVmaj7', 'sad'],
+  ['Billie Eilish', 'TV', 'verse', 'I vi IV V', 'sad'], ['Billie Eilish', 'TV', 'chorus', 'IV V I V/3 vi', 'sad'],
+  ['Billie Eilish', 'The Greatest', 'chorus', 'IVmaj7 vi/5 V IVmaj7 ii7', 'sad'], ['Billie Eilish', 'SKINNY', 'instrumental', 'Imaj7 vi7', 'sad'],
+  ['Billie Eilish', 'What Was I Made For?', 'intro', 'I iii IVmaj7', 'sad'], ['Billie Eilish', "when the party's over", 'verse', 'IV V vi V I', 'sad'],
+  ['Billie Eilish', 'ocean eyes', 'chorus', 'IV V vi', 'sad'], ['Billie Eilish', 'i love you', 'pre-chorus', 'IV ii V iii V', 'sad'],
+  ['Billie Eilish', 'BIRDS OF A FEATHER', 'verse', 'I vi ii V', 'bright'],
+  ['Phoebe Bridgers', 'Garden Song', 'intro', 'Iadd11/5 vi6 ii9 IVmaj7', 'dreamy'], ['Phoebe Bridgers', 'Moon Song', 'chorus', 'I V/3 iii7 IV Vsus4', 'sad'],
+  ['Phoebe Bridgers', 'Scott Street', 'chorus', 'ii IV I V IVadd11', 'sad'], ['Phoebe Bridgers', 'I Know the End', 'chorus', 'vi7 I IVadd9', 'bittersweet'],
+  ['Phoebe Bridgers', 'Kyoto', 'chorus', 'ii IV I Vsus4', 'bittersweet'], ['Phoebe Bridgers', 'Savior Complex', 'verse', 'I/5 IV iv', 'bittersweet'],
+  ['Phoebe Bridgers', 'Savior Complex', 'chorus', 'IV iv I/5 II', 'bittersweet'], ['Phoebe Bridgers', 'Funeral', 'chorus', 'vi IV I V', 'sad'],
+  ['Sufjan Stevens', 'Fourth of July', 'verse', 'ii7 V I/5 V IV', 'sad'], ['Sufjan Stevens', 'Death with Dignity', 'intro', 'Imaj7 IV I/3 ii', 'bittersweet'],
+  ['Sufjan Stevens', 'Casimir Pulaski Day', 'verse', 'V IV ii I', 'bittersweet'], ['Sufjan Stevens', 'Mystery of Love', 'verse', 'IV iii/3 vi iii', 'sad'],
+  ['Sufjan Stevens', 'Mystery of Love', 'chorus', 'ii7 V vi V/3 I', 'sad'],
+  ['Mitski', 'Nobody', 'verse', 'Vsus2 IV iii ii7 Iadd9', 'sad'], ['Mitski', 'Nobody', 'chorus', 'ii V13 Imaj7 IVmaj7', 'bittersweet'],
+  ['Mitski', 'Your Best American Girl', 'pre-chorus', 'IV V vi iii IV', 'sad'], ['Mitski', 'Your Best American Girl', 'chorus', 'I IV V vi', 'bright'],
+  ['Modern Baseball', 'The Thrash Particle', 'verse', 'IVmaj7 vi7 I', 'bittersweet'], ['Modern Baseball', 'The Thrash Particle', 'pre-chorus', 'ii11 IVmaj7 I', 'bittersweet'],
+  ['Modern Baseball', 'Hiding', 'verse', 'I vi III IV iv I', 'bittersweet'], ['Modern Baseball', 'Hiding', 'turnaround', 'V IV I', 'bright'],
+  ['Modern Baseball', 'Hiding', 'late verse', 'vi bVI V IV', 'sad'],
+  ['Dead Calm', 'Chance', 'verse', 'I V/3 vi IV', 'sad'], ['Dead Calm', 'Chance', 'intro', 'I vi IV', 'sad'], ['Dead Calm', 'Slump', 'verse', 'I IV', 'bright'],
+  ['Dead Calm', 'Sweat and Tears', 'verse', 'I vi', 'sad'], ['Dead Calm', 'Bleed', 'verse', 'I ii9 I/4', 'bittersweet'], ['Dead Calm', 'Wrong', 'main', 'I iii vi IV', 'sad'],
+  ['American Football', 'Never Meant', 'intro', 'I IV V vi V', 'bittersweet'], ['Elliott Smith', 'Between the Bars', 'verse', 'vi IV I V vi', 'sad'],
+  ['Elliott Smith', 'Independence Day', 'verse', 'IV iv', 'bittersweet'], ['Elliott Smith', 'Oh Well, Okay', 'chorus', 'iii vi IV I', 'sad'],
+  ['Radiohead', 'Creep', 'verse', 'I III IV iv', 'sad'], ['Mom Jeans', 'Death Cup', 'chorus', 'I IV iv I', 'bittersweet']
+];
+const TOK = /^(b?)(III|II|IV|VII|VI|V|I|iii|ii|iv|vii|vi|v|i)(d7|maj7|add11|add9|sus2|sus4|13|11|9|7|6)?(?:\/(\d))?$/;
+function parseTok(t, frame) {
+  const m = t.match(TOK);
+  if (!m) return null;
+  const label = m[1] + m[2];
+  if (!LABELS.includes(label)) return null;
+  const col = m[3] || '', bassDeg = m[4] ? +m[4] : 1;
+  const has = [];
+  if (col === 'd7') has.push(10);
+  else if (col === 'maj7') has.push(11);
+  else if (col === '7' || col === '9' || col === '11' || col === '13') {
+    /* the key's own seventh above this root */
+    const r = LABEL_ROOT[label];
+    const d = MAJOR.indexOf(r);
+    has.push(d >= 0 ? pc(MAJOR[(d + 6) % 7] - r) : 10);
+  }
+  if (col === '9' || col === 'add9' || col === 'sus2') has.push(2);
+  if (col === '11' || col === 'add11' || col === 'sus4') has.push(5);
+  if (col === '6' || col === '13') has.push(9);
+  const third = MINOR_LABELS[label] ? 3 : 4;
+  const bassIv = bassDeg === 3 ? third : bassDeg === 5 ? 7 : bassDeg === 7 ? (col === 'maj7' ? 11 : 10) : bassDeg === 4 ? 5 : 0;
+  return { label, has, sus: /sus/.test(col), bassIv, tok: t };
+}
+const TEMPLATES = [];
+SONGS.forEach(([artist, song, section, prog, tag]) => {
+  const toks = prog.split(' ').map(t => parseTok(t)).filter(Boolean);
+  if (toks.length < 2) return;
+  TEMPLATES.push({ artist, song, section, tag, toks, prog });
+});
+
 let TRANS = null;
 function buildTrans() {
   const c = {}; LABELS.forEach(a => { c[a] = {}; LABELS.forEach(b => c[a][b] = 0); });
@@ -132,6 +212,11 @@ function buildTrans() {
     const seq = p.filter(x => x !== 'vii');
     for (let i = 0; i < seq.length - 1; i++) if (seq[i] !== seq[i + 1]) c[seq[i]][seq[i + 1]] += w;
     if (seq.length === 4 && seq[3] !== seq[0]) c[seq[3]][seq[0]] += w * 0.5;
+  });
+  TEMPLATES.forEach(t => {
+    const seq = t.toks.map(x => x.label);
+    for (let i = 0; i < seq.length - 1; i++) if (seq[i] !== seq[i + 1]) c[seq[i]][seq[i + 1]] += 1.2;
+    if (seq.length >= 3 && seq[seq.length - 1] !== seq[0]) c[seq[seq.length - 1]][seq[0]] += 0.6;
   });
   ROCK.forEach(([a, b, n]) => c[a][b] += n * 0.5);
   const P = {};
@@ -153,6 +238,18 @@ const surprisal = (a, b, st) => -Math.log2(tp(a, b, st));
 
 /* ---------- chord finder ---------- */
 const CACHE = new Map();
+/* Shapes known to work in a tuning: from songs and lessons read for this engine and from Ben's own verdicts.
+   Keyed by the open-string notes. Shapes are string 6 to string 1. */
+const TUNING_LIB = {
+  /* DAEAC#E: Ben's five cleared loops and his first-ranked chord in each ranking group (2 Dec 2026) */
+  '38-45-52-57-61-64': '442000 002000 x00000 220010 600000 400000 200000 x20000 x40000 002002 224000 x40200 740000 740200 x04000 x02000 x00410 240000 640000 004000 x00030 750000 077000 022000 x44200 452000 009000 002410 042000 224200 444000 400010 440000',
+  /* open D: Lizzy McAlpine Doomsday, Tallest Man on Earth The Gardener (research 6 Dec) */
+  '38-45-50-54-57-62': '000000 033300 055500 x40000 x20020 x20120 x20000 440000 5x0000',
+  /* open D minor: theacousticguitarist.com open D minor lesson */
+  '38-45-50-53-57-62': '000000 000100 010010 555555 777777 777877',
+  /* standard: Dead Calm Chance, Slump, Sweat and Tears (the 3-3 anchor on the top strings) */
+  '40-45-50-55-59-64': '320033 x32033 022033 320003 320002 022000 022002 022003 032013 200030 xx0233 x02210 x32010 022010'
+};
 function fingersNeeded(frets) {
   const fr = frets.map((f, i) => ({ f, i })).filter(x => x.f != null && x.f > 0);
   if (fr.length <= 4) return fr.length;
@@ -169,6 +266,7 @@ function enumerate(tuning, key) {
   const frame = frameTonic(key);
   const okPc = p => MAJOR.includes(pc(p - frame)) || [3, 6, 8, 10].includes(pc(p - frame)); /* the key plus the notes borrowed chords use */
   const seen = new Set(), out = [], bySig = new Map();
+  const lib = new Set((TUNING_LIB[T.join('-')] || '').split(' ').filter(Boolean));
   const MAXF = 14;
   for (let p = 1; p <= MAXF - 3; p++) {
     const opts = T.map(n => [null, 0, p, p + 1, p + 2, p + 3].filter(f => f == null || okPc(n + f)));
@@ -202,8 +300,9 @@ function enumerate(tuning, key) {
     if (!id) return;
     const ch = describe(fr, mids, id, frame, fing);
     if (!ch) return;
+    if (lib.has(ch.shape)) ch.f.lib = 1;
     const prev = bySig.get(ch.sig);
-    const cost = c => c.fing * 2 + c.minF * 0.3 + (c.maxF - c.minF);
+    const cost = c => c.fing * 2 + c.minF * 0.3 + (c.maxF - c.minF) - c.f.lib * 20;
     if (!prev) { bySig.set(ch.sig, ch); out.push(ch); }
     else if (cost(ch) < cost(prev)) { out[out.indexOf(prev)] = ch; bySig.set(ch.sig, ch); }
   }
@@ -235,7 +334,8 @@ function describe(fr, mids, id, frame, fing) {
   return {
     frets: fr, shape: shapeText(fr), mids, sorted, bass, top, pcs, root: id.root, suf: id.suf, third: id.third, ext: id.ext,
     rootPos: id.rootPos, name, label, borrowed: isBorrowed(label), outs, nStr: ms.length, fing, minF, maxF,
-    open: fr.filter(f => f === 0).length, sig: sorted.join('.'), f: chordFeatures(sorted, fr, id, fing, minF, maxF)
+    open: fr.filter(f => f === 0).length, sig: sorted.join('.'), f: chordFeatures(sorted, fr, id, fing, minF, maxF),
+    ivs: pcs.map(p => pc(p - id.root)), dom7: id.third === 'maj' && pcs.some(p => pc(p - id.root) === 10)
   };
 }
 function shapeText(fr) { const big = fr.some(f => f != null && f > 9); return fr.map(f => f == null ? 'x' : String(f)).join(big ? '.' : ''); }
@@ -246,6 +346,9 @@ function parseShape(s) {
   return parts.map(p => p === 'x' ? null : parseInt(p, 10));
 }
 
+/* how often each chord type turns up in the song charts read for this engine (1 = constantly) */
+const FAMILIAR = { '': 1, m: 1, '7': 0.9, maj7: 0.9, m7: 0.9, add9: 0.9, sus2: 0.85, sus4: 0.85, '6': 0.6, 'm(add9)': 0.7, '9': 0.6, maj9: 0.6, m9: 0.6,
+  '5': 0.6, add11: 0.6, 'm(add11)': 0.55, '7sus4': 0.6, '6/9': 0.5, m6: 0.45, '13': 0.5, maj13: 0.4, 'm7(11)': 0.45, 'm7(add11)': 0.45, m11: 0.45, '9sus4': 0.4, maj7sus2: 0.35 };
 /* interval roughness: 0 unison .. 1 half step, by interval class, larger when low */
 const ROUGH = [0, 1, 0.55, 0.22, 0.18, 0.1, 0.45, 0.03, 0.2, 0.16, 0.35, 0.7];
 function chordFeatures(s, fr, id, fing, minF, maxF) {
@@ -279,13 +382,17 @@ function chordFeatures(s, fr, id, fing, minF, maxF) {
     height: clamp(minF / 12, 0, 1),
     rootpos: id.rootPos ? 1 : 0,
     third: id.third === 'none' ? 0 : 1,
-    dbl: new Set(s).size < s.length ? 1 : 0
+    dbl: new Set(s).size < s.length ? 1 : 0,
+    /* real songs use a clear chord plus one or two colour notes */
+    clarity: id.third !== 'none' ? (id.ext <= 2 ? 1 : 0.3) : (id.ext <= 1 ? 0.6 : 0.1),
+    fam: FAMILIAR[id.suf] != null ? FAMILIAR[id.suf] : 0.25,
+    lib: 0
   };
 }
 
 /* ---------- weights (what the engine values; critiques move these) ---------- */
-const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.1, rootpos: 0.15, third: 0.25, dbl: -0.05 };
-const W0 = { expect: 0.9, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1 };
+const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.1, rootpos: 0.15, third: 0.25, dbl: -0.05, clarity: 0.6, fam: 0.5, lib: 0.7 };
+const W0 = { expect: 0.9, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
 const STRATS = {
   melody: { name: 'Singing top line', how: 'The top note carries a tune, so pick or strum so the high string comes through.' },
   walk: { name: 'Walking bass', how: 'Thumb on the bass, fingers on the top strings. Let the bass walk.' },
@@ -293,7 +400,9 @@ const STRATS = {
   strum: { name: 'Big strummed chords', how: 'Full strums, let each chord ring for the whole bar.' },
   schema: { name: 'Real-song pattern', how: 'Strum or pick. The chord order comes from a pattern used in real songs.' },
   colour: { name: 'One colour chord', how: 'Strum slowly and let the borrowed chord ring a little longer.' },
-  high: { name: 'Up the neck, open strings ringing', how: 'Pick the strings one at a time so the open strings ring against the fretted notes.' }
+  high: { name: 'Up the neck, open strings ringing', how: 'Pick the strings one at a time so the open strings ring against the fretted notes.' },
+  song: { name: 'From a real song', how: 'Play it the way the song does: slow, let each chord ring, and listen for the colour note.' },
+  anchor: { name: 'Anchored top strings', how: 'Keep the fingers on the top two strings still and let the bass and middle strings change under them.' }
 };
 function newState() { return { v: 1, W: {}, C: {}, strat: {}, shapes: {}, types: {}, trans: {}, fmean: {}, n: 0, log: [] }; }
 const wget = (st, k) => (W0[k] || 0) + ((st && st.W && st.W[k]) || 0);
@@ -390,7 +499,17 @@ function features(chs, st) {
     power: mean(chs.map(c => c.f.full)),
     pedal: sameBass ? 1 : 0,
     high: clamp((mean(tops) - 62) / 12, -1, 1.5),
-    tonic: labels.some(l => l === 'I' || l === 'i') ? 1 : 0
+    tonic: labels.some(l => l === 'I' || l === 'i') ? 1 : 0,
+    dIIIvi: labels.some((l, i) => l === 'III' && labels[(i + 1) % n] === 'vi') ? 1 : 0,
+    dMinIV: labels.some((l, i) => l === 'iv' && (labels[(i + n - 1) % n] === 'IV' || labels[(i + 1) % n] === 'I')) ? 1 : 0,
+    dHover: chs.some((c, i) => !sameBass && c.bass === nx(i).bass && c.label !== nx(i).label) ? 1 : 0,
+    dIii: labels.includes('iii') ? 1 : 0,
+    dPlagal: labels.some((l, i) => (l === 'IV' || l === 'iv' || l === 'ii') && labels[(i + 1) % n] === 'I') ? 1 : 0,
+    dVI: labels.some((l, i) => l === 'V' && labels[(i + 1) % n] === 'I') ? 1 : 0,
+    dI7IV: chs.some((c, i) => c.label === 'I' && c.dom7 && nx(i).label === 'IV') ? 1 : 0,
+    anchor: (() => { const t1 = chs.map(c => c.frets[5]), t2 = chs.map(c => c.frets[4]); const same = t1.filter((x, i) => x != null && x === t1[0] && t2[i] === t2[0]).length; return same >= n ? 1 : same >= n - 1 ? 0.5 : 0; })(),
+    clarity: mean(chs.map(c => c.f.clarity)),
+    lib: mean(chs.map(c => c.f.lib))
   };
 }
 function scoreLoop(chs, st, ov) {
@@ -467,6 +586,7 @@ function stratFilter(strat, T) {
   if (strat === 'strum') return c => c.nStr >= 5 && c.bass <= T[0] + 9;
   if (strat === 'high') return c => c.minF >= 4 && c.open >= 2;
   if (strat === 'walk') return c => c.nStr >= 4;
+  if (strat === 'anchor' || strat === 'song') return c => c.f.clarity >= 0.6;
   return null;
 }
 function stratW(strat) {
@@ -477,7 +597,9 @@ function stratW(strat) {
     strum: { power: 0.8, hand: -0.2 },
     schema: {},
     colour: { borrow: 1.2 },
-    high: { melody: 0.4 }
+    high: { melody: 0.4 },
+    song: { expect: 0.3 },
+    anchor: { roof: 1.6, anchor: 1.8, bass: 0.6, bdist: 0.5, melody: -0.6 }
   }[strat] || {};
 }
 function pairScore(a, b, st, ov) {
@@ -502,8 +624,12 @@ function voice(plan, ctx, o) {
     if (filt) { const f = pool.filter(filt); if (f.length >= 3) pool = f; }
     if (o.pedalBass != null) { const f = pool.filter(c => c.bass === o.pedalBass); pool = f; }
     if (o.avoid && o.avoid[i]) pool = pool.filter(c => !o.avoid[i].has(c.sig));
+    const sp = o.spec && o.spec[i];
+    if (sp && sp.bassIv) { const f = pool.filter(c => pc(c.bass - c.root) === sp.bassIv); if (f.length >= 2) pool = f; }
+    else if (sp) { const f = pool.filter(c => c.rootPos); if (f.length >= 4) pool = f; }
     const cx = (o.chordBias && o.chordBias[i]) || o.chordAll || null;
-    return pool.map(c => ({ c, s: chordScore(c, st, cx) })).sort((a, b) => b.s - a.s).slice(0, K);
+    const specBonus = c => !sp ? 0 : sp.has.reduce((a, h) => a + (c.ivs.includes(h) ? 0.7 : -0.3), 0) + (sp.sus ? (c.third === 'none' ? 0.5 : -0.3) : (c.third === 'none' ? -0.4 : 0));
+    return pool.map(c => ({ c, s: chordScore(c, st, cx) + specBonus(c) })).sort((a, b) => b.s - a.s).slice(0, K);
   });
   if (cand.some(x => !x.length)) return [];
   let beam = cand[0].map(x => x.c ? { chs: [x.c], s: x.s } : { chs: [x], s: 0 });
@@ -540,9 +666,13 @@ function chordFromShape(ctx, shape) {
 }
 
 /* ---------- batch ---------- */
+const STRAT_PRIOR = { song: 1.6, anchor: 0.3, melody: 0.3, colour: 0.1 };
 function stratOrder(st, r) {
   const ks = Object.keys(STRATS);
-  return ks.map(k => ({ k, v: ((st.strat && st.strat[k]) || 0) + r() * 1.2 })).sort((a, b) => b.v - a.v).map(x => x.k);
+  const o = ks.map(k => ({ k, v: (STRAT_PRIOR[k] || 0) + ((st.strat && st.strat[k]) || 0) + r() * 1.2 })).sort((a, b) => b.v - a.v).map(x => x.k);
+  /* real-song loops get two slots in a batch unless the user has turned against them */
+  if (!(st.strat && st.strat.song < -0.5)) o.splice(2, 0, 'song');
+  return o;
 }
 function generate(ctx, o) {
   o = o || {};
@@ -558,15 +688,19 @@ function generate(ctx, o) {
   for (let guard = 0; results.length < count && guard < count * 3; guard++) {
     const strat = order[si++ % order.length];
     let plans;
+    let srcOf = null;
     if (strat === 'schema') plans = SCHEMAS.map(s => s.split(' ')).filter(p => p.length === len && p.every(l => ctx.avail.has(l)));
+    else if (strat === 'song') { const w = songWindows(ctx, mood, len, r, usedPlans); plans = w.map(x => x.plan); srcOf = new Map(w.map(x => [x.plan.join(' '), x])); }
     else plans = samplePlans(r, mood, ctx.avail, st, 50, strat === 'colour', len);
     plans = plans.filter(p => !usedPlans.has(p.join(' ')));
     if (!plans.length) continue;
-    plans = plans.map(p => ({ p, v: planScore(p, st, mood) + r() * 0.6 })).sort((a, b) => b.v - a.v).slice(0, strat === 'schema' ? 6 : 8);
+    plans = plans.map(p => ({ p, v: planScore(p, st, mood) + r() * (strat === 'song' ? 2.5 : 0.6) })).sort((a, b) => b.v - a.v).slice(0, strat === 'schema' || strat === 'song' ? 6 : 8);
     const ov = Object.assign({}, M.W, stratW(strat));
     let best = null;
     for (const { p } of plans) {
       let opts = { strat, ov, chordAll: M.C };
+      const src = srcOf && srcOf.get(p.join(' '));
+      if (src) opts.spec = src.spec;
       if (strat === 'pedal') {
         const pb = ctx.T[0];
         if (![0, 7].includes(pc(pb - frameTonic(ctx.key))) && !(ctx.key.minor && pc(pb - ctx.key.tonic) === 0)) continue;
@@ -576,7 +710,7 @@ function generate(ctx, o) {
       for (const cand of v.slice(0, 12)) {
         const shared = cand.chs.filter(c => usedShapes.has(c.sig)).length;
         const s = cand.s - shared * 0.9 + ((st.strat && st.strat[strat]) || 0) * 0.1;
-        if (!best || s > best.s) best = Object.assign({}, cand, { s, plan: p, strat });
+        if (!best || s > best.s) best = Object.assign({}, cand, { s, plan: p, strat, src: src ? src.src : null });
       }
     }
     if (!best) continue;
@@ -587,49 +721,82 @@ function generate(ctx, o) {
   return results.map(x => pack(x, ctx, mood));
 }
 function pack(x, ctx, mood) {
-  return { strat: x.strat, mood, plan: x.plan || x.chs.map(c => c.label), shapes: x.chs.map(c => c.shape), names: x.chs.map(c => c.name), score: +x.s.toFixed(3), f: roundF(x.f), why: explain(x.chs, ctx, x.strat, x.f) };
+  return { strat: x.strat, mood, src: x.src || null, plan: x.plan || x.chs.map(c => c.label), shapes: x.chs.map(c => c.shape), names: x.chs.map(c => c.name), score: +x.s.toFixed(3), f: roundF(x.f), why: explain(x.chs, ctx, x.strat, x.f, x.src) };
+}
+/* four-chord windows from the real-song sections (a loop wraps, so a five-chord section gives five windows) */
+function songWindows(ctx, mood, len, r, used) {
+  const out = [];
+  TEMPLATES.forEach(t => {
+    const toks = t.toks;
+    if (new Set(toks.map(x => x.label)).size < Math.min(3, len)) return;
+    if (!toks.every(x => ctx.avail.has(x.label))) return;
+    const tagW = mood === 'any' ? 1 : t.tag === mood ? 2.2 : (mood === 'sad' && t.tag === 'bittersweet') || (mood === 'bittersweet' && t.tag === 'sad') || (mood === 'dark' && t.tag === 'sad') ? 1.2 : 0.4;
+    const starts = toks.length >= len ? toks.length : 1;
+    for (let k = 0; k < starts; k++) {
+      let win;
+      if (toks.length >= len) win = Array.from({ length: len }, (_, j) => toks[(k + j) % toks.length]);
+      else if (toks.length === len - 1) win = toks.concat([toks[0]]); /* three-chord section: the first chord comes back */
+      else return;
+      const plan = win.map(x => x.label);
+      if (plan.some((l, j) => l === plan[(j + 1) % len])) continue;
+      if (plan.filter(isBorrowed).length > 1) continue;
+      if (used.has(plan.join(' '))) continue;
+      out.push({ plan, spec: win, src: { artist: t.artist, song: t.song, section: t.section, prog: t.prog }, w: tagW * (0.5 + r()) + (k === 0 ? 0.6 : 0) });
+    }
+  });
+  out.sort((a, b) => b.w - a.w);
+  const seen = new Set(), res = [];
+  for (const x of out) { const k = x.plan.join(' '); if (seen.has(k)) continue; seen.add(k); res.push(x); if (res.length >= 10) break; }
+  return res;
 }
 const roundF = f => { const o = {}; for (const k in f) o[k] = +(+f[k]).toFixed(3); return o; };
 
 /* ---------- explanations (plain language) ---------- */
 function listNotes(ms, key) { return ms.map(m => noteName(m, useFlats(key))).join(', '); }
-function explain(chs, ctx, strat, f) {
+function explain(chs, ctx, strat, f, src) {
   const key = ctx.key, n = chs.length;
   f = f || features(chs, ctx.st);
   const out = [];
   out.push(`${STRATS[strat] ? STRATS[strat].name + '. ' : ''}In ${keyLabel(key)}: ${chs.map(c => displayLabel(c.label, key)).join(' ')}.`);
+  if (src) out.push(`Built on ${src.artist}, ${src.song} (${src.section}: ${src.prog}), moved to this key and voiced for this tuning.`);
+  const L = chs.map(c => c.label);
+  const at = pred => { for (let i = 0; i < n; i++) if (pred(i)) return i + 1; return 0; };
+  const dev = [];
+  if (f.dIIIvi) dev.push(`Chord ${at(i => L[i] === 'III')} is a major chord where a minor one belongs, leaning into the sad vi. Billie Eilish (Happier Than Ever), Big Thief (Paul) and Modern Baseball (Hiding) use this move.`);
+  if (f.dMinIV) dev.push(`Chord ${at(i => L[i] === 'iv')} is the four chord turned minor, the bittersweet drop in Phoebe Bridgers' Savior Complex and Black Country, New Road's The Place Where He Inserted the Blade.`);
+  if (f.dI7IV) dev.push('The home chord gets a flat seventh and tips into IV, as in The Place Where He Inserted the Blade.');
+  if (f.dHover) dev.push('The bass holds still while the chord above it changes, like Adrianne Lenker\'s chords over a held bass.');
+  if (f.anchor >= 1) dev.push('The top two strings stay put while the bass walks, the Dead Calm way (Chance, Slump).');
+  if (f.dIii && !src) dev.push('It uses iii, the wistful chord Billie Eilish (What Was I Made For?) and Adrianne Lenker (Zombie Girl) lean on.');
+  if (f.dPlagal && !f.dVI && dev.length < 2) dev.push('It reaches home from IV or ii, never from V, so the landing is soft.');
+  dev.slice(0, 2).forEach(x => out.push(x));
+  chs.forEach((c, i) => { if (c.borrowed && !(f.dMinIV && c.label === 'iv') && !(f.dIIIvi && c.label === 'III')) out.push(`Chord ${i + 1} (${c.name}) borrows ${c.outs.map(o => pname(o + frameTonic(key), key)).join(' and ')} from outside the key.`); });
   const tops = chs.map(c => c.top), basses = chs.map(c => c.bass);
   const tm = tops.map((t, i) => tops[(i + 1) % n] - t);
-  if (f.roof >= 1) out.push(`The top note stays on ${noteName(tops[0], useFlats(key))} the whole time, so the tune is in the lower strings.`);
+  if (f.roof >= 1) out.push(`Top note: ${noteName(tops[0], useFlats(key))} all the way through.`);
   else {
     const inner = tm.slice(0, n - 1);
     const steps = inner.filter(d => d && Math.abs(d) <= 2).length;
     const flips = inner.slice(1).filter((d, i) => d && inner[i] && Math.sign(d) !== Math.sign(inner[i])).length;
     const zig = flips >= n - 2;
-    const dir = zig ? 'rocks back and forth' : tops[n - 1] < tops[0] ? 'falls' : tops[n - 1] > tops[0] ? 'climbs' : 'moves';
-    out.push(`The top note ${dir}: ${listNotes(tops, key)}${steps >= 2 && !zig ? ', mostly by step, so it sings like a melody' : ''}.`);
+    out.push(`Top note: ${listNotes(tops, key)}${steps >= 2 && !zig ? ', a little tune by step' : ''}.`);
   }
   if (f.pedal) out.push(`${noteName(basses[0], useFlats(key))} rings in the bass under every chord.`);
   else {
     const bsteps = basses.map((b, i) => Math.abs(basses[(i + 1) % n] - b)).slice(0, n - 1).filter(d => d && d <= 2).length;
     out.push(`Bass: ${listNotes(basses, key)}${bsteps >= 2 ? ', walking by step' : ''}.`);
   }
-  const labels = chs.map(c => c.label);
-  const s = labels.map((l, i) => surprisal(l, labels[(i + 1) % n], ctx.st));
-  let mx = 0; s.forEach((v, i) => { if (v > s[mx]) mx = i; });
-  if (s[mx] > 3.3) {
-    const a0 = labels[mx], b0 = labels[(mx + 1) % n];
-    const u0 = LABELS.filter(x => x !== a0 && ctx.avail.has(x)).sort((x, y) => tp(a0, y) - tp(a0, x))[0];
-    const a = displayLabel(a0, key), b = displayLabel(b0, key), usual = displayLabel(u0, key);
-    const to = (mx + 1) % n;
-    out.push(to === 0 ? `The surprise is the jump from chord ${n} back to chord 1 (${a} to ${b}); songs usually go ${a} to ${usual}.`
-      : `The surprise is chord ${to + 1}: after the ${a} chord songs usually go to ${usual}, this goes to ${b}${s[to] < 2.6 ? ', and the next chord makes sense of it' : ''}.`);
-  } else out.push('Every change is one you hear in real songs, so it sounds familiar.');
-  chs.forEach((c, i) => { if (c.borrowed) out.push(`Chord ${i + 1} (${c.name}) borrows ${c.outs.map(o => pname(o + frameTonic(key), key)).join(' and ')} from outside the key: that is the darker colour.`); });
-  if (f.susp) out.push('One note hangs over a chord change and clashes, then steps down to settle. That lean-and-release is the moment that tends to hit hardest.');
-  const rubs = chs.map((c, i) => c.f.rub >= 1 ? i + 1 : 0).filter(Boolean);
-  if (rubs.length) out.push(`Chord${rubs.length > 1 ? 's' : ''} ${rubs.length > 1 ? rubs.slice(0, -1).join(', ') + ' and ' + rubs[rubs.length - 1] : rubs[0]} put${rubs.length > 1 ? '' : 's'} two notes a half step apart over the bass (the rub you liked in DAEAC#E).`);
-  if (f.tension > 0.25) out.push('It gets tenser toward the end, so the loop pulls back to the start.');
+  if (!src && !dev.length) {
+    const s = L.map((l, i) => surprisal(l, L[(i + 1) % n], ctx.st));
+    let mx = 0; s.forEach((v, i) => { if (v > s[mx]) mx = i; });
+    if (s[mx] > 3.3) {
+      const a0 = L[mx], b0 = L[(mx + 1) % n];
+      const u0 = LABELS.filter(x => x !== a0 && ctx.avail.has(x)).sort((x, y) => tp(a0, y) - tp(a0, x))[0];
+      const to = (mx + 1) % n;
+      out.push(`The surprise: after ${displayLabel(a0, key)} songs usually go to ${displayLabel(u0, key)}, this goes to ${displayLabel(b0, key)}${to ? ' (chord ' + (to + 1) + ')' : ''}.`);
+    }
+  }
+  if (f.susp) out.push('One note hangs over a chord change, clashes, then steps down to settle.');
   return out.join(' ');
 }
 
@@ -902,7 +1069,8 @@ function revise(ctx, loop, text, o) {
   });
   if (!best) return { parsed: p, heard: heardText(p, n), loop: null };
   const changes = describeChanges(chs, best.chs, ctx);
-  const packed = pack(Object.assign({}, best, { strat: loop.strat }), ctx, loop.mood);
+  const keepsSrc = loop.src && best.plan.join(' ') === (loop.plan || []).join(' ');
+  const packed = pack(Object.assign({}, best, { strat: loop.strat, src: keepsSrc ? loop.src : null }), ctx, loop.mood);
   packed.changed = changes;
   return { parsed: p, heard: heardText(p, n), loop: packed };
 }

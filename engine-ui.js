@@ -41,7 +41,7 @@ function bucket(t, k) {
   return (c[ck] = c[ck] || { loops: [] });
 }
 const cur = L => L.versions[L.v];
-const asEngineLoop = L => Object.assign({ strat: L.strat, mood: L.mood }, cur(L));
+const asEngineLoop = L => Object.assign({ strat: L.strat, mood: L.mood, src: cur(L).src || null }, cur(L));
 function asProg(L, t) {
   const V = cur(L);
   const items = V.shapes.map((s, i) => { const frets = parseShape(s); return { k: uid('k'), name: V.names[i], frets, fingers: [], fingersAuto: true, barres: [], pos: G.windowStart(frets), beats: 4, ref: null }; });
@@ -123,7 +123,7 @@ function makeLoops(t, k) {
       const keepL = b.loops.filter(L => L.verdict === 'like' || L.saved);
       const res = E.generate(ctx, { mood: P.mood || 'any', count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')), avoidShapes: [] });
       res.forEach(r => E.observe(eng().st, r));
-      b.loops = keepL.concat(res.map(r => ({ id: uid('e'), strat: r.strat, mood: r.mood, bpm: 66, v: 0, versions: [{ shapes: r.shapes, names: r.names, plan: r.plan, why: r.why, f: r.f, at: Date.now() }] })));
+      b.loops = keepL.concat(res.map(r => ({ id: uid('e'), strat: r.strat, mood: r.mood, bpm: 66, v: 0, versions: [{ shapes: r.shapes, names: r.names, plan: r.plan, why: r.why, f: r.f, src: r.src, at: Date.now() }] })));
       b.at = Date.now();
       save();
     } catch (e) { console.error(e); G.toast('The engine hit an error: ' + e.message); }
@@ -149,7 +149,7 @@ function fix(L, text, t, k) {
       } else if (r.loop) {
         E.observe(eng().st, r.loop);
         L.versions = L.versions.slice(0, L.v + 1);
-        L.versions.push({ shapes: r.loop.shapes, names: r.loop.names, plan: r.loop.plan, why: r.loop.why, f: r.loop.f, changed: r.loop.changed, heard: r.heard, critique: text, at: Date.now() });
+        L.versions.push({ shapes: r.loop.shapes, names: r.loop.names, plan: r.loop.plan, why: r.loop.why, f: r.loop.f, src: r.loop.src, changed: r.loop.changed, heard: r.heard, critique: text, at: Date.now() });
         L.v = L.versions.length - 1;
         if (L.versions.length > 8) { L.versions.splice(0, L.versions.length - 8); L.v = L.versions.length - 1; }
       } else G.toast('It heard: ' + r.heard + ', but found no different version. Try other words.');
