@@ -524,3 +524,20 @@ input[type=text].prec-n:focus { outline: none; border-bottom-color: var(--accent
 .lnk.danger { color: var(--clay); }
 .pr-h > .row { margin-left: auto; }
 .pr-h > .row .btn { margin-left: 0; }
+
+/* experimental progressions */
+.xp-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; max-width: 520px; margin: 4px 0 18px; }
+.xp-tabs a { display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; gap: 6px; border-radius: 8px; padding: 6px 13px; min-height: 34px; color: var(--ink-2); font-size: 14.5px; text-decoration: none; }
+.xp-tabs a.on { background: var(--sheet); color: var(--accent); font-weight: 550; box-shadow: 0 0 0 1px var(--rule); }
+.xp-count { display: inline-flex; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent-w); color: var(--accent); font-size: 12.5px; align-items: center; justify-content: center; }
+.xp-lead { max-width: 62ch; margin: 0 0 8px; }
+.xp-n { font: 500 22px/1.2 var(--f-d); }
+.xp-c { border: 0; background: transparent; cursor: pointer; color: inherit; font: inherit; font-size: 13.5px; }
+.xp-c:hover { background: var(--well); }
+.xp-why { max-width: 66ch; margin: 10px 0 6px; line-height: 1.5; }
+.xp-nf { max-width: 420px; margin: 10px 0; }
+.xp .row.gap { flex-wrap: wrap; }
+.xp.done .pr-h { align-items: center; }
+.xp-more { margin-top: 18px; }
+.xp-h { font: 500 18px/1.2 var(--f-d); margin: 26px 0 4px; }
+@media (max-width: 640px) { .xp-tabs a { min-height: 44px; } }

@@ -61,6 +61,7 @@ function viewProgs() {
     const l = G.filtered('prog'), total = G.all('prog').length;
     main().innerHTML = `<div class="page">
       <header class="ph"><div><h1>Progressions</h1><p class="muted">${total} saved${l.length !== total ? ', ' + l.length + ' shown' : ''}</p></div><a class="btn primary" href="#new-prog">New progression</a></header>
+      ${G.progTabs ? G.progTabs('mine') : ''}
       ${total ? G.filterBar('prog') : ''}
       ${l.length ? `<ul class="plist">${l.map(p => `<li class="prow">
         <div class="pr-h"><a href="${G.href(p)}"><b>${esc(G.title(p))}</b></a>
