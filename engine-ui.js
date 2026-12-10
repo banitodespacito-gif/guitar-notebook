@@ -49,6 +49,118 @@ function asProg(L, t) {
 }
 
 let player = null, busy = false, showLearn = false;
+const DRAFT = {}; /* critique text per loop, kept when the page redraws */
+
+/* ---------- Learn button: replay everything and take in Ben's own progressions ---------- */
+function ownProgs() {
+  return G.all('prog').filter(p => !(p.tags || []).includes('engine')).map(p => ({
+    name: p.name, key: p.key || null,
+    notes: (p.tuning && p.tuning.notes) || G.current().tuning.notes,
+    shapes: (p.items || []).map(it => it && it.frets && it.frets.some(f => f != null) ? shapeText(it.frets) : null)
+  })).filter(p => p.shapes.filter(Boolean).length >= 2);
+}
+function expVerdicts() {
+  const ex = LIB.settings.exp || {}, out = [];
+  (G.EXP || []).forEach(e => {
+    const v = ex[e.id];
+    /* accepted ones are already in My progressions, so only the turned-down ones count here */
+    if (v && v.s === 'denied') out.push({ shapes: e.c.map(c => c[0]), notes: [38, 45, 50, 54, 57, 62], sign: -1 });
+  });
+  return out;
+}
+function learnLine() {
+  const e = eng(), L = e.learned, nP = ownProgs().length;
+  if (!L) return `Press Learn and the engine goes through everything you have liked, turned down, critiqued and changed, plus your ${nP === 1 ? '1 saved progression' : nP + ' saved progressions'}, and rebuilds what it knows from all of it. Every reaction also counts the moment you make it.`;
+  const c = L.counts, since = (e.st.log || []).filter(x => x.t > L.at).length;
+  const pl = (k, a, b) => k + ' ' + (k === 1 ? a : b);
+  const bits = [[c.prog, 'of your progressions', 'of your progressions'], [c.like, 'like', 'likes'], [c.dislike, 'turn-down', 'turn-downs'], [c.critique, 'critique', 'critiques'], [c.edit, 'exact change', 'exact changes'], [c.verdict, 'turned-down Experimental loop', 'turned-down Experimental loops']].filter(x => x[0]).map(x => pl(x[0], x[1], x[2]));
+  const when = new Date(L.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `Last learned ${when} from ${bits.join(', ') || 'nothing yet'}.${since ? ` ${since} new reaction${since > 1 ? 's' : ''} since then, already counted; press Learn to fold them in again.` : ''}${nP !== c.prog ? ` You now have ${nP} saved progression${nP === 1 ? '' : 's'}; press Learn to take ${nP === 1 ? 'it' : 'them'} in.` : ''}`;
+}
+function relearnAll() {
+  const b = $('#egRelearn'); if (b) { b.disabled = true; b.textContent = 'Learning…'; }
+  setBusy(true);
+  setTimeout(() => {
+    try {
+      const e = eng();
+      const r = E.relearn(e.st, { log: e.st.log || [], progs: ownProgs(), verdicts: expVerdicts(), notes: tuningNow().notes });
+      e.st = r.st; e.learned = { at: Date.now(), counts: r.counts }; CTX = null; save();
+      const c = r.counts;
+      G.toast(`Learned from ${c.prog} of your progressions and ${c.like + c.dislike + c.critique + c.edit + c.verdict} reactions.`);
+    } catch (err) { console.error(err); G.toast('Learning hit an error: ' + err.message); }
+    busy = false; viewEngine();
+  }, 30);
+}
+
+/* ---------- speech: keeps listening until Stop is pressed ---------- */
+let rec = null; /* { id, want, base, live, sr, fails, started } */
+function critBox(id) { return $(`[data-crit="${id}"]`); }
+function speechText() { return ((rec.base ? rec.base + ' ' : '') + rec.live).replace(/\s+/g, ' ').trim(); }
+function showSpeech() {
+  if (!rec) return;
+  const txt = speechText();
+  DRAFT[rec.id] = txt;
+  const ta = critBox(rec.id); if (ta && ta.value !== txt) ta.value = txt;
+  $$('[data-mic]').forEach(m => { const on = m.dataset.mic === rec.id; m.textContent = on ? 'Stop' : 'Mic'; m.classList.toggle('on', on); });
+  let bar = $('#egListen');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'egListen'; bar.className = 'eg-listen'; document.body.appendChild(bar); bar.onclick = ev => { if (ev.target.closest('button')) stopSpeech(); }; }
+  bar.innerHTML = `<span class="eg-dot" aria-hidden="true"></span><span class="small">Listening. It keeps going until you press Stop.</span><button type="button" class="btn sm">Stop</button>`;
+}
+function stopSpeech() {
+  if (!rec) return;
+  const r = rec; r.want = false;
+  r.base = speechText(); r.live = '';
+  DRAFT[r.id] = r.base;
+  try { r.sr && r.sr.stop(); } catch (e) { /* already stopped */ }
+  rec = null;
+  const bar = $('#egListen'); if (bar) bar.remove();
+  $$('[data-mic]').forEach(m => { m.textContent = 'Mic'; m.classList.remove('on'); });
+  const ta = critBox(r.id); if (ta) ta.value = DRAFT[r.id] || '';
+}
+function startSession() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const r = rec; if (!r || !r.want) return;
+  const sr = new SR();
+  r.sr = sr; r.started = Date.now(); r.heardAny = false;
+  sr.lang = navigator.language || 'en-US';
+  /* short sessions restarted one after another work the same on iPhone and Android; one long session drops out on its own */
+  sr.continuous = false; sr.interimResults = true;
+  sr.onresult = ev => {
+    if (rec !== r) return;
+    let fin = '', live = '';
+    for (let i = 0; i < ev.results.length; i++) { const t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else live += t; }
+    r.heardAny = true;
+    r.live = (fin + ' ' + live).trim();
+    showSpeech();
+  };
+  sr.onerror = ev => {
+    if (rec !== r) return;
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      r.want = false; stopSpeech();
+      G.toast('Microphone or speech access was refused. On iPhone, Siri must be on for this. The keyboard mic key works too.');
+    }
+    /* no-speech, aborted, network and audio-capture: onend restarts it */
+  };
+  sr.onend = () => {
+    if (rec !== r) return;
+    if (r.live) { r.base = speechText(); r.live = ''; }
+    if (!r.want) return;
+    r.fails = (!r.heardAny && Date.now() - r.started < 600) ? (r.fails || 0) + 1 : 0;
+    if (r.fails > 8) { stopSpeech(); G.toast('Speech-to-text keeps stopping in this browser. The mic key on your keyboard works as well.'); return; }
+    setTimeout(() => { if (rec === r && r.want) startSession(); }, r.fails ? 400 : 120);
+  };
+  try { sr.start(); } catch (e) { setTimeout(() => { if (rec === r && r.want) startSession(); }, 500); }
+}
+function mic(id) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const ta = critBox(id);
+  if (!SR) { G.toast('Speech-to-text is not available in this browser. Tap the text box and use the mic key on your keyboard.'); if (ta) ta.focus(); return; }
+  if (rec && rec.id === id) { stopSpeech(); return; }
+  if (rec) stopSpeech();
+  rec = { id, want: true, base: ((ta && ta.value) || DRAFT[id] || '').trim(), live: '', fails: 0 };
+  showSpeech();
+  startSession();
+}
 function viewEngine() {
   const t = tuningNow(), k = keyFor(t), P = eng().prefs;
   const mood = P.mood || 'any';
@@ -59,6 +171,10 @@ function viewEngine() {
   main().innerHTML = `<div class="page">
     <header class="ph"><div><h1>Progressions</h1><p class="muted">The engine builds loops, you critique them, it learns</p></div></header>
     ${G.progTabs('engine')}
+    <section class="eg-learnbar">
+      <button type="button" class="btn primary" id="egRelearn">Learn</button>
+      <p class="small">${learnLine()}</p>
+    </section>
     <section class="eg-ctl">
       <label class="fld"><span class="small muted">Tuning</span><select id="egTun">${tunOpts}</select></label>
       <div class="eg-key">
@@ -98,8 +214,8 @@ function card(L, i, t, k) {
     <p class="small">${esc(E.STRATS[L.strat] ? E.STRATS[L.strat].how : '')}</p>
     <div class="eg-crit">
       <label class="small muted" for="cr-${L.id}">Your critique</label>
-      <div class="eg-cbox"><textarea id="cr-${L.id}" data-crit="${L.id}" rows="2" placeholder="Type or press the mic. Example: the fourth chord isn't powerful enough"></textarea>
-        <button type="button" class="btn ghost sm eg-mic" data-mic="${L.id}" aria-label="Speak your critique">Mic</button></div>
+      <div class="eg-cbox"><textarea id="cr-${L.id}" data-crit="${L.id}" rows="2" placeholder="Type or press Mic. Exact: chord 2, string 3, fret 4. Or: the fourth chord isn't powerful enough">${esc(DRAFT[L.id] || '')}</textarea>
+        <button type="button" class="btn ghost sm eg-mic ${rec && rec.id === L.id ? 'on' : ''}" data-mic="${L.id}" aria-label="Speak your critique">${rec && rec.id === L.id ? 'Stop' : 'Mic'}</button></div>
       ${V.heard ? `<p class="small muted eg-heard">Last critique: “${esc(V.critique || '')}”. Heard: ${esc(V.heard)}.</p>` : ''}
       <div class="row gap wrap"><button type="button" class="btn primary sm" data-fix="${L.id}">Fix it</button>
         <button type="button" class="btn ghost sm" data-like="${L.id}" ${L.verdict === 'like' ? 'disabled' : ''}>Like</button>
@@ -141,7 +257,8 @@ function fix(L, text, t, k) {
       const ctx = getCtx(t, k);
       const before = asEngineLoop(L);
       const r = E.revise(ctx, before, text);
-      E.learnCritique(ctx, before, r.parsed, text);
+      if (r.edits && r.edits.done && r.edits.done.length && r.loop) E.learnEdit(ctx, before, r.loop, r.edits);
+      if (!r.unclear) E.learnCritique(ctx, before, r.parsed, text);
       if (r.praise) {
         L.verdict = 'like'; E.learnVerdict(ctx, before, 1, 0.6);
         cur(L).heard = r.heard; cur(L).critique = text;
@@ -152,7 +269,9 @@ function fix(L, text, t, k) {
         L.versions.push({ shapes: r.loop.shapes, names: r.loop.names, plan: r.loop.plan, why: r.loop.why, f: r.loop.f, src: r.loop.src, changed: r.loop.changed, heard: r.heard, critique: text, at: Date.now() });
         L.v = L.versions.length - 1;
         if (L.versions.length > 8) { L.versions.splice(0, L.versions.length - 8); L.v = L.versions.length - 1; }
-      } else G.toast('It heard: ' + r.heard + ', but found no different version. Try other words.');
+        delete DRAFT[L.id];
+      } else if (r.unclear || (r.edits && !r.loop)) G.toast('It heard ' + r.heard + '.');
+      else G.toast('It heard: ' + r.heard + ', but found no different version. Try other words.');
       save();
     } catch (e) { console.error(e); G.toast('The engine hit an error: ' + e.message); }
     busy = false;
@@ -160,27 +279,13 @@ function fix(L, text, t, k) {
     const el = $(`[data-id="${L.id}"]`); if (el) el.scrollIntoView({ block: 'start' });
   }, 30);
 }
-let rec = null;
-function mic(btn, ta) {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { G.toast('Speech-to-text is not available in this browser. Tap the text box and use the mic key on your keyboard.'); ta.focus(); return; }
-  if (rec) { try { rec.stop(); } catch (e) { /* already stopped */ } return; }
-  const base = ta.value ? ta.value.trim() + ' ' : '';
-  rec = new SR();
-  rec.lang = navigator.language || 'en-US';
-  rec.interimResults = true; rec.continuous = false;
-  rec.onresult = ev => { let s = ''; for (let i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript; ta.value = base + s; };
-  rec.onerror = ev => { G.toast(ev.error === 'not-allowed' ? 'Microphone or speech access was refused. On iPhone, Siri must be on for this. The keyboard mic key works too.' : 'Speech-to-text stopped: ' + ev.error); };
-  rec.onend = () => { rec = null; btn.textContent = 'Mic'; btn.classList.remove('on'); };
-  try { rec.start(); btn.textContent = 'Stop'; btn.classList.add('on'); } catch (e) { rec = null; G.toast('Could not start speech-to-text.'); }
-}
 function bind(t, k) {
   const P = eng().prefs;
   $('#egTun').onchange = e => { P.tuningId = e.target.value; save(); viewEngine(); };
   const setKey = () => { P.keys = P.keys || {}; P.keys[t.notes.join('-')] = { tonic: +$('#egKey').value, minor: $('#egMode').value === '1' }; save(); viewEngine(); };
   $('#egKey').onchange = setKey; $('#egMode').onchange = setKey;
   $('#egLearn').ontoggle = e => { showLearn = e.target.open; };
-  $('#egReset').onclick = () => { if (!confirm('Forget every like, dislike and critique the engine has learned from? Your saved progressions stay.')) return; eng().st = E.newState(); CTX = null; save(); viewEngine(); G.toast('The engine starts fresh.'); };
+  $('#egReset').onclick = () => { if (!confirm('Forget every like, dislike and critique the engine has learned from? Your saved progressions stay.')) return; eng().st = E.newState(); eng().learned = null; CTX = null; save(); viewEngine(); G.toast('The engine starts fresh.'); };
   $('#egGo').onclick = () => { if (!busy) makeLoops(t, k); };
   const b = bucket(t, k);
   const find = id => b.loops.find(L => L.id === id);
@@ -201,9 +306,9 @@ function bind(t, k) {
       return;
     }
     const mc = x.closest('[data-mic]');
-    if (mc) { mic(mc, $(`[data-crit="${mc.dataset.mic}"]`)); return; }
+    if (mc) { mic(mc.dataset.mic); return; }
     const fx = x.closest('[data-fix]');
-    if (fx && !busy) { G.stopAll(); player = null; const L = find(fx.dataset.fix); fix(L, $(`[data-crit="${L.id}"]`).value, t, k); return; }
+    if (fx && !busy) { if (rec) stopSpeech(); G.stopAll(); player = null; const L = find(fx.dataset.fix); fix(L, $(`[data-crit="${L.id}"]`).value, t, k); return; }
     const lk = x.closest('[data-like]');
     if (lk) { const L = find(lk.dataset.like); E.learnVerdict(getCtx(t, k), asEngineLoop(L), 1); L.verdict = 'like'; save(); G.toast('Liked. The engine leans this way now.'); viewEngine(); return; }
     const ds = x.closest('[data-dis]');
@@ -222,7 +327,10 @@ function bind(t, k) {
     const vr = x.closest('[data-ver]');
     if (vr) { const L = find(vr.dataset.ver); L.v = L.v > 0 ? L.v - 1 : Math.min(L.versions.length - 1, L.v + 1); save(); viewEngine(); return; }
   };
+  $('#egRelearn').onclick = () => { if (!busy) relearnAll(); };
+  $$('[data-crit]').forEach(ta => { ta.oninput = () => { DRAFT[ta.dataset.crit] = ta.value; if (rec && rec.id === ta.dataset.crit) { rec.base = ta.value.trim(); rec.live = ''; } }; });
   $$('[data-crit]').forEach(ta => { ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { const L = find(ta.dataset.crit); fix(L, ta.value, t, k); } }; });
 }
+window.addEventListener('hashchange', () => { if (rec && location.hash !== '#engine') stopSpeech(); });
 G.viewEngine = viewEngine;
 }

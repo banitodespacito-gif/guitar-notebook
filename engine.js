@@ -661,8 +661,106 @@ function chordFromShape(ctx, shape) {
   const mids = fr.map((f, s) => f == null ? null : ctx.T[s] + f);
   const ms = mids.filter(m => m != null);
   const id = identify(ms);
-  if (!id) return null;
-  return describe(fr, mids, id, frameTonic(ctx.key), fingersNeeded(fr));
+  const frame = frameTonic(ctx.key);
+  const d = id ? describe(fr, mids, id, frame, fingersNeeded(fr)) : null;
+  if (d) return d;
+  return looseChord(fr, mids, id, frame, ctx.key);
+}
+/* a shape the engine would not have picked (outside the key, or no chord name): keep it exactly as played */
+function looseChord(fr, mids, id, frame, key) {
+  const ms = mids.filter(m => m != null);
+  if (!ms.length) return null;
+  const sorted = ms.slice().sort((a, b) => a - b);
+  const bass = sorted[0], top = sorted[sorted.length - 1];
+  const pcs = [...new Set(ms.map(pc))];
+  const root = id ? id.root : pc(bass);
+  const third = id ? id.third : pcs.includes(pc(root + 4)) ? 'maj' : pcs.includes(pc(root + 3)) ? 'min' : 'none';
+  const r = pc(root - frame);
+  const label = DIATONIC[r] && (third === 'none' || (MINOR_LABELS[DIATONIC[r]] ? third === 'min' : third === 'maj')) ? DIATONIC[r]
+    : (BORROWED.find(b => b[0] === r && b[1] === third) || [])[2] || DIATONIC[r] || 'I';
+  const fretted = fr.filter(f => f != null && f > 0);
+  const minF = fretted.length ? Math.min(...fretted) : 0, maxF = fretted.length ? Math.max(...fretted) : 0;
+  const fing = fingersNeeded(fr);
+  const idx = id || { root, suf: '', third, ext: 0, rootPos: pc(bass) === root };
+  const name = id ? NAMES[id.root] + id.suf + (id.rootPos ? '' : '/' + NAMES[pc(bass)]) : [...new Set(sorted.map(m => pname(m, key)))].join(' ');
+  return {
+    frets: fr, shape: shapeText(fr), mids, sorted, bass, top, pcs, root, suf: idx.suf, third, ext: idx.ext, rootPos: idx.rootPos, name, label,
+    borrowed: isBorrowed(label), outs: pcs.map(p => pc(p - frame)).filter(x => !MAJOR.includes(x)), nStr: ms.length, fing: Math.min(fing, 4), minF, maxF,
+    open: fr.filter(f => f === 0).length, sig: sorted.join('.'), f: chordFeatures(sorted, fr, idx, Math.min(fing, 4), minF, maxF),
+    ivs: pcs.map(p => pc(p - root)), dom7: third === 'maj' && pcs.some(p => pc(p - root) === 10), loose: true
+  };
+}
+
+/* ---------- exact edits: "chord 2, string 3, fret 4", "mute string 6 on the last chord", "chord 1 = x20020" ---------- */
+const ORD = { first: 1, '1st': 1, one: 1, second: 2, '2nd': 2, two: 2, third: 3, '3rd': 3, three: 3, fourth: 4, '4th': 4, four: 4, fifth: 5, '5th': 5, five: 5, sixth: 6, '6th': 6, six: 6 };
+const numOf = w => w == null ? null : /^\d+$/.test(w) ? +w : ORD[w] != null ? ORD[w] : null;
+function stringOf(txt, T) {
+  const t = txt.toLowerCase();
+  let m = t.match(/\b(?:string|str)\s*(?:number\s*)?(\d|one|two|three|four|five|six)\b/) || t.match(/\b(\d|1st|2nd|3rd|4th|5th|6th|first|second|third|fourth|fifth|sixth)\s*string\b/);
+  if (m) { const v = numOf(m[1]); if (v >= 1 && v <= 6) return v; }
+  if (/\b(high|top|thinnest|highest)(est)? (e )?string\b|\bhigh e\b/.test(t)) return 1;
+  if (/\b(low|bottom|thickest|lowest)(est)? (e |d )?string\b|\blow e\b|\blow d\b/.test(t)) return 6;
+  const nm = t.match(/\b([a-g])(#| sharp)? string\b/);
+  if (nm && T) {
+    let p = NAMES.indexOf(nm[1].toUpperCase()); if (nm[2]) p++;
+    const hits = T.map((n, i) => pc(n) === pc(p) ? 6 - i : 0).filter(Boolean);
+    if (hits.length === 1) return hits[0];
+  }
+  return null;
+}
+function parseEdits(text, n, names, T) {
+  const raw = String(text || '');
+  const parts = raw.split(/[.;!?\n]+|,|\band\b|\bthen\b|\balso\b/i).map(x => x.trim()).filter(Boolean);
+  const edits = [], used = [];
+  let lastChord = null, chordPart = null, pend = null;
+  const push = (e, part) => {
+    edits.push(e); used.push(part);
+    if (pend && pend.text !== part) used.push(pend.text);
+    if (chordPart && chordPart !== part) used.push(chordPart);
+    pend = null; chordPart = null;
+  };
+  for (const part of parts) {
+    const t = part.toLowerCase().replace(/[\u2019']/g, "'");
+    const bare = part.replace(/\b(?:\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|one|two|three|four|five|six)(?:st|nd|rd|th)?\s*(?:fret|string)s?\b|\b(?:fret|string)s?\s*(?:number\s*)?(?:\d{1,2}|one|two|three|four|five|six)\b|\b[a-g]#? string\b/gi, ' ');
+    const tg = findTargets(bare, n, names || []);
+    if (tg.length === 1) { lastChord = tg[0]; chordPart = part; }
+    /* a whole shape: "chord 3 x20020" or "make the last one 0.12.11.0.0.0" */
+    const sh = t.match(/(?:^|\s|:|=)((?:[x0-9]){6}|(?:[x0-9]{1,2}[.\-]){5}[x0-9]{1,2})(?=\s|$)/);
+    if (sh && /[x0-9]/.test(sh[1]) && !/^\d{1,2}$/.test(sh[1])) {
+      const fr = parseShape(sh[1]);
+      if (fr && fr.some(f => f != null)) { push({ i: lastChord, shape: fr, text: part }, part); continue; }
+    }
+    let s = stringOf(t, T);
+    let fret, rel = null, act = true, m;
+    if (/\b(mute|muted|mutes|off|don'?t play|skip|x)\b/.test(t) && !/\bunmute\b/.test(t)) fret = null;
+    else if (/\bopen\b/.test(t) && !/\bfret\s*\d/.test(t)) fret = 0;
+    else if ((m = t.match(/\bfret\s*(?:number\s*)?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/) || t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s*fret\b/) || t.match(/\b(first|second|third|fourth|fifth|sixth|seventh)\s*fret\b/))) {
+      const w = m[1]; const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7 };
+      fret = /^\d+$/.test(w) ? +w : words[w];
+    } else if ((m = t.match(/\b(up|higher|down|lower)\s*(?:by\s*)?(a|one|1|two|2|three|3)?\s*(?:fret|frets|half step|semitone)\b/) || (s && t.match(/\b(up|higher|down|lower)\b()/)))) {
+      const k = { a: 1, one: 1, '1': 1, two: 2, '2': 2, three: 3, '3': 3 }[m[2] || 'a'];
+      rel = /up|higher/.test(m[1]) ? k : -k;
+    } else act = false;
+    /* "string 3, fret 4": the string and the fret can sit in neighbouring pieces */
+    if (s && !act) { pend = { s, text: part }; continue; }
+    if (!s && act && pend) s = pend.s;
+    if (!s || !act) continue;
+    push(rel != null ? { i: lastChord, s, rel, text: part } : { i: lastChord, s, fret, text: part }, part);
+  }
+  return { edits, used };
+}
+function applyEdits(shapes, edits, n) {
+  const out = shapes.map(x => parseShape(x).slice());
+  const done = [], missing = [];
+  edits.forEach(e => {
+    if (e.i == null || e.i < 0 || e.i >= n) { missing.push(e); return; }
+    if (e.shape) { out[e.i] = e.shape.slice(); done.push(e); return; }
+    const idx = 6 - e.s;
+    if (e.rel != null) { const cur = out[e.i][idx]; if (cur == null) { missing.push(e); return; } out[e.i][idx] = Math.max(0, cur + e.rel); }
+    else out[e.i][idx] = e.fret;
+    done.push(e);
+  });
+  return { frets: out, done, missing };
 }
 
 /* ---------- batch ---------- */
@@ -1003,17 +1101,51 @@ function labelBias(label, a, prev, next, st) {
 /* ---------- revision ---------- */
 function revise(ctx, loop, text, o) {
   o = o || {};
-  const st = ctx.st, n = loop.shapes.length;
+  const n = loop.shapes.length;
+  const names0 = loop.names || loop.shapes.map(s => { const c = chordFromShape(ctx, s); return c ? c.name : ''; });
+  const pe = parseEdits(text, n, names0, ctx.T);
+  if (!pe.edits.length && /\b(string|fret|mute|frets)\b/i.test(text) && !/\b(more|less|fewer|too)\b[^.]*\bstrings\b/i.test(text)) {
+    return { parsed: parseCritique('', n, names0), heard: 'an exact change, but not all of it. Name the chord, the string (1 = high, 6 = low) and the fret, for example "chord 2, string 3, fret 4" or "chord 4, mute string 6"', loop: null, unclear: true };
+  }
+  if (pe.edits.length) {
+    const ap = applyEdits(loop.shapes, pe.edits, n);
+    if (!ap.done.length) return { parsed: parseCritique('', n, names0), heard: 'an exact change, but not which chord. Say the chord number too, for example "chord 2, string 3, fret 4"', loop: null, edits: ap };
+    const chs0 = loop.shapes.map(s => chordFromShape(ctx, s));
+    const chs1 = ap.frets.map(fr => chordFromShape(ctx, fr));
+    if (chs1.some(c => !c)) return { parsed: parseCritique('', n, names0), heard: 'an exact change that leaves a chord with no strings, so nothing changed', loop: null, edits: ap };
+    const same = ap.done.filter(e => chs1[e.i].shape === loop.shapes[e.i]);
+    if (same.length === ap.done.length && !String(text).replace(new RegExp(pe.used.map(u => u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '$^', 'g'), '').trim().match(/[a-z]{3,}/i)) {
+      return { parsed: parseCritique('', n, names0), heard: same.map(e => `chord ${e.i + 1} is already ${loop.shapes[e.i]}`).join('; ') + ', so nothing changed', loop: null, edits: ap };
+    }
+    const heardE = ap.done.map(e => e.shape ? `chord ${e.i + 1} becomes ${shapeText(e.shape)}` : `chord ${e.i + 1}, string ${e.s}: ${e.rel != null ? (e.rel > 0 ? 'up ' : 'down ') + Math.abs(e.rel) + ' fret' + (Math.abs(e.rel) > 1 ? 's' : '') : e.fret == null ? 'muted' : e.fret === 0 ? 'open' : 'fret ' + e.fret}`).join('; ');
+    let rest = String(text);
+    pe.used.forEach(u => { rest = rest.replace(u, ' '); });
+    const p2 = parseCritique(rest, n, chs1.map(c => c && c.name));
+    const edited = new Set(ap.done.map(e => e.i));
+    const base = { shapes: chs1.map(c => c.shape), names: chs1.map(c => c.name), plan: chs1.map(c => c.label), strat: loop.strat, mood: loop.mood, src: loop.src };
+    const fE = features(chs1, ctx.st);
+    let packed = { strat: loop.strat, mood: loop.mood, src: loop.src || null, plan: base.plan, shapes: base.shapes, names: base.names, score: 0, f: roundF(fE), why: explain(chs1, ctx, loop.strat, fE, loop.src) };
+    let heard = heardText(p2, n);
+    const more = p2.change.filter(i => !edited.has(i));
+    if (more.length || (Object.keys(p2.aspects).length && !p2.change.length)) {
+      const r2 = revise(ctx, base, rest, { lockIdx: [...edited] });
+      if (r2.loop) packed = r2.loop;
+    } else heard = '';
+    const chsF = packed.shapes.map(s => chordFromShape(ctx, s));
+    packed.changed = describeChanges(chs0, chsF, ctx);
+    return { parsed: p2, heard: heardE + (heard ? '; ' + heard : ''), loop: packed, edits: ap };
+  }
+  const st = ctx.st;
   const chs = loop.shapes.map(s => chordFromShape(ctx, s));
   const p = parseCritique(text, n, loop.names || chs.map(c => c && c.name));
+  if (o.lockIdx) { o.lockIdx.forEach(i => { p.keep.push(i); p.change = p.change.filter(x => x !== i); }); }
   let change = p.change.slice();
   const keep = new Set(p.keep);
   const global = Object.keys(p.aspects).length > 0;
   if (!change.length && !global && p.sentiment > 0 && !o.force) return { parsed: p, heard: heardText(p, n), loop: null, praise: true };
-  if (change.length && global) change = [...Array(n).keys()].filter(i => !keep.has(i));
   if (!change.length) {
     if (global || p.sentiment <= 0) change = [...Array(n).keys()].filter(i => !keep.has(i));
-    if (!change.length && p.sentiment <= 0) change = [...Array(n).keys()];
+    if (!change.length && p.sentiment <= 0) change = [...Array(n).keys()].filter(i => !(o.lockIdx || []).includes(i));
   }
   const ovG = aspectOverrides(p.aspects, 1.6);
   const lock = chs.map((c, i) => change.includes(i) ? null : c);
@@ -1061,7 +1193,12 @@ function revise(ctx, loop, text, o) {
     const v = voice(plan, ctx, { strat: loop.strat, ov: wOv, lock: lk, avoid, chordBias, K: 34, B: 90 });
     for (const cand of v.slice(0, 10)) {
       let s = cand.s;
-      change.forEach(i => { s += chordScore(cand.chs[i], st, chordBias[i]) * 0.8; });
+      change.forEach(i => {
+        s += chordScore(cand.chs[i], st, chordBias[i]) * 0.8;
+        /* small changes first: every string that moves costs a little, a new root costs more */
+        const a = chs[i], b = cand.chs[i];
+        if (a && b) { const d = a.frets.filter((f, k) => f !== b.frets[k]).length; s -= (p.change.includes(i) ? 0.06 : 0.22) * d + (a.label !== b.label && !swappable.includes(i) ? (p.change.includes(i) ? 0.3 : 0.6) : 0); if (p.change.includes(i) && !Object.keys(p.chordAspects[i] || {}).length && !global && d <= 1 && a.label === b.label) s -= 0.6; }
+      });
       if (pi === 0 && (swappable.length || (p.sentiment < 0 && change.length))) s -= 1.2; /* a mood, surprise or ending wish wants new roots */
       if (cand.chs.every((c, i) => c.sig === (chs[i] && chs[i].sig))) s -= 99;
       if (!best || s > best.s) best = Object.assign({}, cand, { s, plan });
@@ -1116,7 +1253,7 @@ function learnVerdict(ctx, loop, sign, strength) {
   chs.forEach(c => { bump(st.shapes, c.sig, 0.5 * s, 3); bump(st.types, typeKey(c), 0.25 * s, 3); });
   const L = loop.plan, n = L.length;
   L.forEach((l, i) => bump(st.trans, l + '>' + L[(i + 1) % n], 0.3 * s, 3));
-  logEv(st, { t: Date.now(), k: sign > 0 ? 'like' : 'dislike', s: loop.shapes.join(' '), st: loop.strat });
+  if (!(ctx.quiet)) logEv(st, { t: Date.now(), k: sign > 0 ? 'like' : 'dislike', w: strength || 1, s: loop.shapes.join(' '), st: loop.strat, tn: ctx.T.join('-'), key: ctx.key, src: loop.src ? loop.src.song : undefined });
 }
 function learnCritique(ctx, loop, parsed, text) {
   const st = ctx.st;
@@ -1136,8 +1273,111 @@ function learnCritique(ctx, loop, parsed, text) {
     bump(st.strat, loop.strat, 0.15 * s, 3);
   }
   if (parsed.bass) bump(st.W, 'bass', LR * 0.4);
-  logEv(st, { t: Date.now(), k: 'critique', x: String(text).slice(0, 300), s: loop.shapes.join(' '), h: heardText(parsed, loop.shapes.length) });
+  if (!(ctx.quiet)) logEv(st, { t: Date.now(), k: 'critique', x: String(text).slice(0, 300), s: loop.shapes.join(' '), st: loop.strat, h: heardText(parsed, loop.shapes.length), tn: ctx.T.join('-'), key: ctx.key });
 }
+/* an exact edit is the clearest signal there is: the new shape is wanted, the old one was not */
+function learnEdit(ctx, before, after, edits) {
+  const st = ctx.st;
+  (edits.done || []).forEach(e => {
+    const a = chordFromShape(ctx, before.shapes[e.i]), b = chordFromShape(ctx, after.shapes[e.i]);
+    if (b) { bump(st.shapes, b.sig, 1.2, 3); bump(st.types, typeKey(b), 0.3, 3); }
+    if (a) { bump(st.shapes, a.sig, -0.5, 3); }
+  });
+  if (!(ctx.quiet)) logEv(st, { t: Date.now(), k: 'edit', s: before.shapes.join(' '), s2: after.shapes.join(' '), x: (edits.done || []).map(e => e.text).join('; '), tn: ctx.T.join('-'), key: ctx.key });
+}
+/* the key a set of shapes sits in best: most sounding notes in the scale, home chord on the first or last bass */
+function keyOfShapes(T, shapes) {
+  const cnt = new Array(12).fill(0), basses = [];
+  shapes.forEach(sh => {
+    const fr = typeof sh === 'string' ? parseShape(sh) : sh;
+    const ms = fr.map((f, s) => f == null ? null : T[s] + f).filter(m => m != null);
+    if (!ms.length) return;
+    ms.forEach(m => cnt[pc(m)]++);
+    basses.push(pc(Math.min.apply(null, ms)));
+  });
+  let best = null;
+  for (let t = 0; t < 12; t++) for (const minor of [false, true]) {
+    const frame = minor ? pc(t + 3) : t;
+    let s = 0;
+    for (let p = 0; p < 12; p++) s += cnt[p] * (MAJOR.includes(pc(p - frame)) ? 1 : -1.5);
+    if (basses[0] === t) s += 3; if (basses[basses.length - 1] === t) s += 1.5;
+    const third = cnt[pc(t + (minor ? 3 : 4))], other = cnt[pc(t + (minor ? 4 : 3))];
+    s += third > other ? 1 : -1;
+    if (!best || s > best.s) best = { s, key: { tonic: t, minor } };
+  }
+  return best ? best.key : guessKey(T);
+}
+function keyFromText(txt) {
+  const m = /^\s*([A-G])([#b]?)\s*(major|minor|m(?!aj))?/i.exec(String(txt || ''));
+  if (!m) return null;
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+  return { tonic: pc(base + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0)), minor: !!m[3] && /^m/i.test(m[3]) && !/major/i.test(m[3]) };
+}
+/* Learn button: start the learned weights again from zero and replay everything Ben has done, plus his own saved progressions.
+   sources = { log: [...events], progs: [{shapes, notes:[midi], key?}], verdicts: [{shapes, notes, sign}] } */
+function relearn(st, sources, progress) {
+  const fresh = newState();
+  fresh.fmean = st.fmean || {}; fresh.n = st.n || 0; fresh.log = (st.log || []).slice();
+  const ctxs = new Map();
+  const ctxFor = (notes, key) => {
+    const k = notes.join('-') + '|' + key.tonic + (key.minor ? 'm' : '');
+    if (!ctxs.has(k)) ctxs.set(k, context({ notes }, key, fresh));
+    const c = ctxs.get(k); c.st = fresh; c.quiet = true; return c;
+  };
+  const asLoop = (ctx, shapes, strat) => {
+    const chs = shapes.map(x => chordFromShape(ctx, x));
+    if (chs.some(c => !c) || chs.length < 2) return null;
+    return { shapes: chs.map(c => c.shape), plan: chs.map(c => c.label), f: features(chs, fresh), strat: strat || 'melody' };
+  };
+  const n = { like: 0, dislike: 0, critique: 0, edit: 0, prog: 0, verdict: 0, skipped: 0 };
+  const fallbackT = sources.notes;
+  const evs = (sources.log || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0));
+  evs.forEach(e => {
+    try {
+      const T = e.tn ? e.tn.split('-').map(Number) : fallbackT;
+      if (!T || !e.s) { n.skipped++; return; }
+      const key = e.key && e.key.tonic != null ? e.key : keyOfShapes(T, e.s.split(' '));
+      const ctx = ctxFor(T, key);
+      const loop = asLoop(ctx, e.s.split(' '), e.st);
+      if (!loop) { n.skipped++; return; }
+      if (e.k === 'like' || e.k === 'dislike') { learnVerdict(ctx, loop, e.k === 'like' ? 1 : -1, e.w || 1); n[e.k]++; }
+      else if (e.k === 'critique' && e.x) { learnCritique(ctx, loop, parseCritique(e.x, loop.shapes.length, ctx.all && chordNames(ctx, loop)), e.x); n.critique++; }
+      else if (e.k === 'edit' && e.s2) {
+        const after = e.s2.split(' '), done = [];
+        after.forEach((x, i) => { if (x !== loop.shapes[i]) done.push({ i }); });
+        learnEdit(ctx, loop, { shapes: after }, { done }); n.edit++;
+      } else n.skipped++;
+    } catch (err) { n.skipped++; }
+    if (progress) progress();
+  });
+  (sources.verdicts || []).forEach(v => {
+    try {
+      const key = v.key || keyOfShapes(v.notes, v.shapes);
+      const ctx = ctxFor(v.notes, key);
+      const loop = asLoop(ctx, v.shapes, 'melody');
+      if (!loop) { n.skipped++; return; }
+      learnVerdict(ctx, loop, v.sign, 0.8); n.verdict++;
+    } catch (err) { n.skipped++; }
+  });
+  (sources.progs || []).forEach(pr => {
+    try {
+      const shapes = pr.shapes.filter(Boolean);
+      if (shapes.length < 2) { n.skipped++; return; }
+      const key = keyFromText(pr.key) || keyOfShapes(pr.notes, shapes);
+      const ctx = ctxFor(pr.notes, key);
+      const loop = asLoop(ctx, shapes, 'melody');
+      if (!loop) { n.skipped++; return; }
+      /* his own progressions are the strongest example of what he wants */
+      learnVerdict(ctx, loop, 1, 1.3);
+      const chs = shapes.map(x => chordFromShape(ctx, x));
+      chs.forEach(c => bump(fresh.shapes, c.sig, 0.4, 3));
+      n.prog++;
+    } catch (err) { n.skipped++; }
+  });
+  fresh.learnedAt = Date.now(); fresh.learnedFrom = n;
+  return { st: fresh, counts: n };
+}
+function chordNames(ctx, loop) { return loop.shapes.map(x => { const c = chordFromShape(ctx, x); return c ? c.name : ''; }); }
 function logEv(st, e) { st.log = st.log || []; st.log.push(e); if (st.log.length > 250) st.log.splice(0, st.log.length - 250); }
 
 /* plain-language summary of what changed from the starting weights */
@@ -1164,7 +1404,7 @@ function summary(st) {
 
 const API = {
   displayLabel, pc, NAMES, noteName, keyLabel, guessKey, frameTonic, identify, enumerate, context, generate, revise, parseCritique, heardText,
-  learnVerdict, learnCritique, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
+  learnVerdict, learnCritique, learnEdit, relearn, keyOfShapes, keyFromText, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
   W0, C0, shapeText, parseShape, describeChanges, _internal: { tp, surprisal, CORPUS, TRANS: () => TRANS, voice, planScore, samplePlans }
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else window.GEngine = API;

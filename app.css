@@ -560,3 +560,12 @@ input[type=text].prec-n:focus { outline: none; border-bottom-color: var(--accent
 .eg-learn summary { cursor: pointer; font: 500 17px/1.3 var(--f-d); padding: 6px 0; }
 .eg-lrows { margin: 8px 0; padding-left: 18px; line-height: 1.6; }
 @media (max-width: 640px) { .eg-moods .tag { min-height: 44px; } .eg-cbox textarea { font-size: 16px; } }
+.eg-learnbar { display: flex; gap: 14px; align-items: flex-start; margin: 4px 0 18px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--well); max-width: 640px; }
+.eg-learnbar p { margin: 2px 0 0; }
+.eg-learnbar .btn { flex: none; min-width: 88px; }
+.eg-listen { position: fixed; left: 12px; right: 12px; bottom: 24px; z-index: 55; display: flex; gap: 12px; align-items: center; max-width: 560px; margin: 0 auto; padding: 10px 12px 10px 16px; border-radius: 12px; background: var(--ink); color: var(--paper); box-shadow: 0 8px 24px var(--shade); }
+.eg-listen span.small { flex: 1; }
+.eg-listen .btn { background: var(--accent); color: var(--sheet); border-color: var(--accent); }
+.eg-dot { width: 10px; height: 10px; border-radius: 50%; background: #e0443e; animation: egp 1.2s ease-in-out infinite; flex: none; }
+@keyframes egp { 50% { opacity: .3; } }
+@media (max-width: 760px) { .eg-listen { bottom: calc(72px + env(safe-area-inset-bottom)); } }
