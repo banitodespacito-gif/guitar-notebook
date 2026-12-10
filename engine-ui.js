@@ -186,6 +186,7 @@ function viewEngine() {
         <span class="small muted">${loops.some(L => L.verdict === 'like') ? 'Loops you liked stay. The rest are replaced.' : 'Shapes are string 6 to string 1, no capo.'}</span></div>
     </section>
     <div id="egList">${loops.length ? `<ul class="plist">${loops.map((L, i) => card(L, i, t, k)).join('')}</ul>` : `<div class="empty"><p>No loops yet for ${esc(G.tLetters(t.notes))} in ${esc(E.keyLabel(k))}. Press Make loops.</p></div>`}</div>
+    ${(b.old || []).length ? `<details class="eg-learn"><summary>Earlier loops (${b.old.length})</summary><p class="small muted">Loops replaced by Make new loops or turned down. Every version is kept.</p><ul class="eg-old">${b.old.map(L => `<li><span class="mono small">${esc(cur(L).shapes.join(' '))}</span> <span class="small">${esc(cur(L).names.join(' · '))}${L.versions.length > 1 ? ` · ${L.versions.length} versions` : ''}</span> <button type="button" class="btn ghost sm" data-bring="${L.id}">Bring back</button></li>`).join('')}</ul></details>` : ''}
     <details class="eg-learn" ${showLearn ? 'open' : ''} id="egLearn"><summary>What the engine has learned (${sum.events} reactions)</summary>
       ${learnHtml(sum)}
       <div class="row gap wrap"><button type="button" class="btn ghost sm" id="egReset">Forget everything it learned</button></div>
@@ -221,7 +222,8 @@ function card(L, i, t, k) {
         <button type="button" class="btn ghost sm" data-like="${L.id}" ${L.verdict === 'like' ? 'disabled' : ''}>Like</button>
         <button type="button" class="btn ghost sm" data-dis="${L.id}">Not for me</button>
         ${L.saved ? `<a class="btn ghost sm" href="#p-${esc(L.saved)}">Open saved</a>` : `<button type="button" class="btn ghost sm" data-save="${L.id}">Save to My progressions</button>`}
-        ${n > 1 ? `<button type="button" class="btn ghost sm" data-ver="${L.id}">${L.v > 0 ? 'Back to version ' + L.v : 'Forward to version ' + (L.v + 2)}</button>` : ''}</div>
+        </div>
+      ${n > 1 ? `<div class="row gap wrap eg-undo">${L.v > 0 ? `<button type="button" class="btn sm" data-undo="${L.id}">Undo: back to version ${L.v}</button>` : ''}${L.v < n - 1 ? `<button type="button" class="btn ghost sm" data-redo="${L.id}">Redo: version ${L.v + 2}</button>` : ''}</div>` : ''}
     </div>
   </li>`;
 }
@@ -239,6 +241,7 @@ function makeLoops(t, k) {
       const keepL = b.loops.filter(L => L.verdict === 'like' || L.saved);
       const res = E.generate(ctx, { mood: P.mood || 'any', count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')), avoidShapes: [] });
       res.forEach(r => E.observe(eng().st, r));
+      b.old = b.loops.filter(L => !keepL.includes(L)).concat(b.old || []).slice(0, 30);
       b.loops = keepL.concat(res.map(r => ({ id: uid('e'), strat: r.strat, mood: r.mood, bpm: 66, v: 0, versions: [{ shapes: r.shapes, names: r.names, plan: r.plan, why: r.why, f: r.f, src: r.src, at: Date.now() }] })));
       b.at = Date.now();
       save();
@@ -257,6 +260,11 @@ function fix(L, text, t, k) {
       const ctx = getCtx(t, k);
       const before = asEngineLoop(L);
       const r = E.revise(ctx, before, text);
+      if (r.undo) {
+        if (L.v > 0) { L.v--; delete DRAFT[L.id]; G.toast('Back to version ' + (L.v + 1) + '.'); }
+        else G.toast('This is already the first version of this loop.');
+        save(); busy = false; viewEngine(); return;
+      }
       if (r.edits && r.edits.done && r.edits.done.length && r.loop) E.learnEdit(ctx, before, r.loop, r.edits);
       if (!r.unclear) E.learnCritique(ctx, before, r.parsed, text);
       if (r.praise) {
@@ -268,7 +276,7 @@ function fix(L, text, t, k) {
         L.versions = L.versions.slice(0, L.v + 1);
         L.versions.push({ shapes: r.loop.shapes, names: r.loop.names, plan: r.loop.plan, why: r.loop.why, f: r.loop.f, src: r.loop.src, changed: r.loop.changed, heard: r.heard, critique: text, at: Date.now() });
         L.v = L.versions.length - 1;
-        if (L.versions.length > 8) { L.versions.splice(0, L.versions.length - 8); L.v = L.versions.length - 1; }
+        if (L.versions.length > 20) { L.versions.splice(0, L.versions.length - 20); L.v = L.versions.length - 1; }
         delete DRAFT[L.id];
       } else if (r.unclear || (r.edits && !r.loop)) G.toast('It heard ' + r.heard + '.');
       else G.toast('It heard: ' + r.heard + ', but found no different version. Try other words.');
@@ -312,7 +320,7 @@ function bind(t, k) {
     const lk = x.closest('[data-like]');
     if (lk) { const L = find(lk.dataset.like); E.learnVerdict(getCtx(t, k), asEngineLoop(L), 1); L.verdict = 'like'; save(); G.toast('Liked. The engine leans this way now.'); viewEngine(); return; }
     const ds = x.closest('[data-dis]');
-    if (ds) { G.stopAll(); player = null; const L = find(ds.dataset.dis); E.learnVerdict(getCtx(t, k), asEngineLoop(L), -1); L.verdict = 'dislike'; b.loops = b.loops.filter(q => q !== L); save(); G.toast('Removed. The engine leans away from it now.'); viewEngine(); return; }
+    if (ds) { G.stopAll(); player = null; const L = find(ds.dataset.dis); E.learnVerdict(getCtx(t, k), asEngineLoop(L), -1); L.verdict = 'dislike'; b.loops = b.loops.filter(q => q !== L); b.old = [L].concat(b.old || []).slice(0, 30); save(); G.toast('Removed. The engine leans away from it now.'); viewEngine(); return; }
     const sv = x.closest('[data-save]');
     if (sv) {
       const L = find(sv.dataset.save), V = cur(L), pr = asProg(L, t);
@@ -324,8 +332,12 @@ function bind(t, k) {
       G.toast('Saved to My progressions.');
       viewEngine(); return;
     }
-    const vr = x.closest('[data-ver]');
-    if (vr) { const L = find(vr.dataset.ver); L.v = L.v > 0 ? L.v - 1 : Math.min(L.versions.length - 1, L.v + 1); save(); viewEngine(); return; }
+    const ud = x.closest('[data-undo]');
+    if (ud) { const L = find(ud.dataset.undo); if (L.v > 0) L.v--; save(); viewEngine(); const el = $(`[data-id="${L.id}"]`); if (el) el.scrollIntoView({ block: 'start' }); return; }
+    const rd = x.closest('[data-redo]');
+    if (rd) { const L = find(rd.dataset.redo); if (L.v < L.versions.length - 1) L.v++; save(); viewEngine(); const el = $(`[data-id="${L.id}"]`); if (el) el.scrollIntoView({ block: 'start' }); return; }
+    const bb = x.closest('[data-bring]');
+    if (bb) { const i = b.old.findIndex(q => q.id === bb.dataset.bring); if (i >= 0) { const L = b.old.splice(i, 1)[0]; if (L.verdict === 'dislike') L.verdict = null; b.loops.unshift(L); save(); viewEngine(); G.toast('It is back at the top.'); } return; }
   };
   $('#egRelearn').onclick = () => { if (!busy) relearnAll(); };
   $$('[data-crit]').forEach(ta => { ta.oninput = () => { DRAFT[ta.dataset.crit] = ta.value; if (rec && rec.id === ta.dataset.crit) { rec.base = ta.value.trim(); rec.live = ''; } }; });

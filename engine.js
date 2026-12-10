@@ -952,6 +952,8 @@ function findTargets(clause, n, names) {
     const v = NUMW[w];
     if (v != null && v < n) out.add(v);
   }
+  let lm; const rl = /\bchords?\s*((?:\d|one|two|three|four)(?:\s*(?:,|and|&|\+|or)?\s*(?:\d|one|two|three|four)\b)*)/g;
+  while ((lm = rl.exec(t))) lm[1].split(/[^a-z0-9]+/).forEach(w => { const v = /^\d$/.test(w) ? +w - 1 : NUMW[w]; if (v != null && v >= 0 && v < n) out.add(v); });
   let k; const rn = /\bchord\s*(\d)\b|\b#\s*(\d)\b|\bnumber\s*(\d)\b/g;
   while ((k = rn.exec(t))) { const v = +(k[1] || k[2] || k[3]) - 1; if (v >= 0 && v < n) out.add(v); }
   if (/\b(last|final|ending|end|closing)\b/.test(t)) {
@@ -1029,7 +1031,7 @@ function parseCritique(text, n, names) {
       if (asp.power) { asp.bassweight = asp.power; delete asp.power; }
     }
     if (tg.length) {
-      if (Object.keys(asp).length || sent < 0 || wantsChange) tg.forEach(i => { res.change.add(i); res.chordAspects[i] = Object.assign({}, res.chordAspects[i] || {}); for (const a in asp) res.chordAspects[i][a] = (res.chordAspects[i][a] || 0) + asp[a]; });
+      if (Object.keys(asp).length || sent < 0 || wantsChange || (sent === 0 && !/\bkeep\b/.test(joined))) tg.forEach(i => { res.change.add(i); res.chordAspects[i] = Object.assign({}, res.chordAspects[i] || {}); for (const a in asp) res.chordAspects[i][a] = (res.chordAspects[i][a] || 0) + asp[a]; });
       else if (sent > 0 || /\bkeep\b/.test(joined)) tg.forEach(i => res.keep.add(i));
     } else {
       for (const a in asp) res.aspects[a] = (res.aspects[a] || 0) + asp[a];
@@ -1099,9 +1101,12 @@ function labelBias(label, a, prev, next, st) {
 }
 
 /* ---------- revision ---------- */
+const UNDO_RX = /\b(undo|go back|back to (what it was|how it was|the (old|previous|last|earlier) (one|version))|revert|previous version|put it back|change it back|as it was|the way it was|bring back the (old|previous|last))\b/i;
+const WHOLE_RX = /\b(all (the |four |4 )?chords|every chord|everything|whole (thing|loop|progression)|entire|completely|start over|from scratch|new progression|totally different)\b/i;
 function revise(ctx, loop, text, o) {
   o = o || {};
   const n = loop.shapes.length;
+  if (!o.inner && UNDO_RX.test(String(text || ''))) return { parsed: parseCritique('', n, []), heard: 'go back to the version before', loop: null, undo: true };
   const names0 = loop.names || loop.shapes.map(s => { const c = chordFromShape(ctx, s); return c ? c.name : ''; });
   const pe = parseEdits(text, n, names0, ctx.T);
   if (!pe.edits.length && /\b(string|fret|mute|frets)\b/i.test(text) && !/\b(more|less|fewer|too)\b[^.]*\bstrings\b/i.test(text)) {
@@ -1143,9 +1148,23 @@ function revise(ctx, loop, text, o) {
   const keep = new Set(p.keep);
   const global = Object.keys(p.aspects).length > 0;
   if (!change.length && !global && p.sentiment > 0 && !o.force) return { parsed: p, heard: heardText(p, n), loop: null, praise: true };
-  if (!change.length) {
-    if (global || p.sentiment <= 0) change = [...Array(n).keys()].filter(i => !keep.has(i));
-    if (!change.length && p.sentiment <= 0) change = [...Array(n).keys()].filter(i => !(o.lockIdx || []).includes(i));
+  if (o.forceChange) change = o.forceChange.slice();
+  else if (!change.length) {
+    const free = [...Array(n).keys()].filter(i => !keep.has(i) && !(o.lockIdx || []).includes(i));
+    if ((global || p.sentiment <= 0) && free.length > 2 && !WHOLE_RX.test(String(text || ''))) {
+      /* no chord named: try changing one chord, then two, and keep the rest exactly as they were */
+      const subs = [];
+      free.forEach((a, i) => { subs.push([a]); free.slice(i + 1).forEach(b => subs.push([a, b])); });
+      let bestR = null, bestV = -Infinity;
+      for (const sub of subs) {
+        const r = revise(ctx, loop, text, Object.assign({}, o, { inner: true, forceChange: sub }));
+        if (!r.loop) continue;
+        const v = r.loop.score - 0.35 * sub.length;
+        if (v > bestV) { bestV = v; bestR = r; }
+      }
+      if (bestR) return bestR;
+    }
+    if (global || p.sentiment <= 0) change = free;
   }
   const ovG = aspectOverrides(p.aspects, 1.6);
   const lock = chs.map((c, i) => change.includes(i) ? null : c);

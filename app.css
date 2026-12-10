@@ -569,3 +569,6 @@ input[type=text].prec-n:focus { outline: none; border-bottom-color: var(--accent
 .eg-dot { width: 10px; height: 10px; border-radius: 50%; background: #e0443e; animation: egp 1.2s ease-in-out infinite; flex: none; }
 @keyframes egp { 50% { opacity: .3; } }
 @media (max-width: 760px) { .eg-listen { bottom: calc(72px + env(safe-area-inset-bottom)); } }
+.eg-undo { margin-top: 8px; }
+.eg-old { list-style: none; padding: 0; margin: 8px 0; }
+.eg-old li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); }
