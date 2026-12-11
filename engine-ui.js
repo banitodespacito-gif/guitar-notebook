@@ -165,6 +165,8 @@ function viewEngine() {
   const t = tuningNow(), k = keyFor(t), P = eng().prefs;
   const mood = P.mood || 'any';
   const b = bucket(t, k);
+  /* saved loops live in My progressions only; their chord orders are remembered so new batches don't repeat them */
+  if (b.loops.some(L => L.saved)) { b.savedPlans = (b.savedPlans || []).concat(b.loops.filter(L => L.saved).map(L => cur(L).plan.join(' '))); b.loops = b.loops.filter(L => !L.saved); save(); }
   const loops = b.loops.filter(L => L.verdict !== 'dislike');
   const sum = E.summary(eng().st);
   const tunOpts = G.tunings().map(x => `<option value="${esc(x.id)}" ${x.id === t.id ? 'selected' : ''}>${esc(G.tLabel(x))}</option>`).join('');
@@ -222,7 +224,7 @@ function card(L, i, t, k) {
       <div class="row gap wrap"><button type="button" class="btn primary sm" data-fix="${L.id}">Fix it</button>
         <button type="button" class="btn ghost sm" data-like="${L.id}" ${L.verdict === 'like' ? 'disabled' : ''}>Like</button>
         <button type="button" class="btn ghost sm" data-dis="${L.id}">Not for me</button>
-        ${L.saved ? `<a class="btn ghost sm" href="#p-${esc(L.saved)}">Open saved</a>` : `<button type="button" class="btn ghost sm" data-save="${L.id}">Save to My progressions</button>`}
+        ${L.saved ? `<a class="btn ghost sm" href="#p-${esc(L.saved)}">Open saved</a>` : `<button type="button" class="btn ghost sm" data-save="${L.id}">Accept: move to My progressions</button>`}
         </div>
       ${n > 1 ? `<div class="row gap wrap eg-undo">${L.v > 0 ? `<button type="button" class="btn sm" data-undo="${L.id}">Undo: back to version ${L.v}</button>` : ''}${L.v < n - 1 ? `<button type="button" class="btn ghost sm" data-redo="${L.id}">Redo: version ${L.v + 2}</button>` : ''}</div>` : ''}
     </div>
@@ -240,7 +242,7 @@ function makeLoops(t, k) {
     try {
       const ctx = getCtx(t, k);
       const keepL = b.loops.filter(L => L.verdict === 'like' || L.saved);
-      const res = E.generate(ctx, { mood: P.mood || 'any', allowBorrow: !!P.borrow, count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')), avoidShapes: [] });
+      const res = E.generate(ctx, { mood: P.mood || 'any', allowBorrow: !!P.borrow, count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')).concat(b.savedPlans || []), avoidShapes: [] });
       res.forEach(r => E.observe(eng().st, r));
       b.old = b.loops.filter(L => !keepL.includes(L)).concat(b.old || []).slice(0, 30);
       b.loops = keepL.concat(res.map(r => ({ id: uid('e'), strat: r.strat, mood: r.mood, bpm: 66, v: 0, versions: [{ shapes: r.shapes, names: r.names, plan: r.plan, why: r.why, f: r.f, src: r.src, at: Date.now() }] })));
@@ -330,8 +332,9 @@ function bind(t, k) {
       const notes = [V.why, E.STRATS[L.strat] ? 'How to play: ' + E.STRATS[L.strat].how : ''].concat(hist).concat([`Made by the progression engine in ${E.keyLabel(k)}, ${MOOD_NAMES[L.mood] || ''} mood. Shapes work at any capo; the chord names are for no capo.`]).filter(Boolean).join('\n\n');
       const p = G.save(Object.assign(G.newProg(), { name: 'Engine loop: ' + V.names.join(' '), items: pr.items, tuning: snapTuning(t), capo: 0, bpm: L.bpm || 66, key: E.keyLabel(k), tags: ['engine', (MOOD_NAMES[L.mood] || '').toLowerCase()].filter(Boolean), notes }));
       E.learnVerdict(getCtx(t, k), asEngineLoop(L), 1, 1.5);
-      L.saved = p.id; L.verdict = 'like'; save();
-      G.toast('Saved to My progressions.');
+      L.saved = p.id; L.verdict = 'like';
+      b.savedPlans = (b.savedPlans || []).concat([V.plan.join(' ')]); b.loops = b.loops.filter(q => q !== L); save();
+      G.toast('Moved to My progressions.');
       viewEngine(); return;
     }
     const ud = x.closest('[data-undo]');
