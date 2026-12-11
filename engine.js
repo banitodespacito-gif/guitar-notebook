@@ -392,7 +392,7 @@ function chordFeatures(s, fr, id, fing, minF, maxF) {
 
 /* ---------- weights (what the engine values; critiques move these) ---------- */
 const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.1, rootpos: 0.15, third: 0.25, dbl: -0.05, clarity: 0.6, fam: 0.5, lib: 0.7 };
-const W0 = { expect: 0.9, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
+const W0 = { func: 1.4, expect: 0.5, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
 const STRATS = {
   melody: { name: 'Singing top line', how: 'The top note carries a tune, so pick or strum so the high string comes through.' },
   walk: { name: 'Walking bass', how: 'Thumb on the bass, fingers on the top strings. Let the bass walk.' },
@@ -402,6 +402,7 @@ const STRATS = {
   colour: { name: 'One colour chord', how: 'Strum slowly and let the borrowed chord ring a little longer.' },
   high: { name: 'Up the neck, open strings ringing', how: 'Pick the strings one at a time so the open strings ring against the fretted notes.' },
   song: { name: 'From a real song', how: 'Play it the way the song does: slow, let each chord ring, and listen for the colour note.' },
+  foundation: { name: 'Built from how progressions work', how: 'Strum or pick. The chord order follows functional harmony: which chords pull toward which, and how the loop lands.' },
   anchor: { name: 'Anchored top strings', how: 'Keep the fingers on the top two strings still and let the bass and middle strings change under them.' }
 };
 function newState() { return { v: 1, W: {}, C: {}, strat: {}, shapes: {}, types: {}, trans: {}, fmean: {}, n: 0, log: [] }; }
@@ -520,6 +521,97 @@ function scoreLoop(chs, st, ov) {
   return { s, f };
 }
 
+
+/* ---------- the foundation: functional harmony with in-key chords (research 11 Dec 2026) ----------
+   Scale-degree roots: I=0 ii=1 iii=2 IV=3 V=4 vi=5. Functions: tonic (I, vi, iii), predominant (IV, ii), dominant (V).
+   Root motion, strongest first: down a fifth (circle of fifths), down a third, up a step, up a fifth / plagal, down a step, up a third. */
+const DEG = { I: 0, ii: 1, iii: 2, IV: 3, V: 4, vi: 5 };
+const FUNC = { I: 'T', vi: 'T', iii: 'T', IV: 'P', ii: 'P', V: 'D' };
+const MOTION = { 3: ['down a fifth', 1.0], 5: ['down a third', 0.7], 1: ['up a step', 0.6], 4: ['up a fifth', 0.45], 6: ['down a step', 0.35], 2: ['up a third', 0.15] };
+const motionOf = (a, b) => (DEG[a] == null || DEG[b] == null) ? null : MOTION[((DEG[b] - DEG[a]) % 7 + 7) % 7] || null;
+/* sad and bittersweet loops with no borrowed chords, from the research file (minor-key songs moved to the relative major) */
+const FOUNDATION = [
+  { p: 'vi IV I V', name: 'the four-chord loop started on the minor chord', who: 'Axis progression; the "sensitive" or "pessimistic" order', m: 'sad bittersweet any' },
+  { p: 'vi V IV V', name: 'a falling minor loop', who: 'Gotye, Somebody That I Used to Know', m: 'sad dark' },
+  { p: 'vi I V IV', name: 'a minor loop that touches the major home', who: 'Adele, Hello', m: 'sad bittersweet' },
+  { p: 'vi IV V iii', name: 'a minor loop that ends on the minor three chord', who: 'Evanescence, My Immortal', m: 'sad dark' },
+  { p: 'IV V vi vi', name: 'two major chords climbing into the minor', who: 'Billie Eilish, ocean eyes', m: 'sad dreamy' },
+  { p: 'IV V iii vi', name: 'the royal road', who: 'J-pop staple: Yoasobi, Kiroro; Taylor Swift, Starlight', m: 'bittersweet sad' },
+  { p: 'IV V vi iii', name: 'a climb into the minor chord, then down to the three chord', who: 'Charlie Puth and Selena Gomez, We Don\'t Talk Anymore', m: 'sad bittersweet' },
+  { p: 'IV V I IV', name: 'a loop that keeps landing on the four chord', who: 'Sia, Chandelier', m: 'bittersweet bright' },
+  { p: 'IV ii vi iii', name: 'an all-minor middle with no five chord', who: 'Paramore, Decode', m: 'dark sad' },
+  { p: 'I iii IV IV', name: 'the home chord, the wistful three chord, then the four chord held for two bars', who: 'Billie Eilish, What Was I Made For?', m: 'bittersweet sad dreamy' },
+  { p: 'I V IV I', name: 'a major loop that falls back home by the soft plagal step', who: 'Mayday Parade, Oh Well, Oh Well', m: 'bittersweet bright' },
+  { p: 'I V vi IV', name: 'the four-chord loop', who: 'Axis progression', m: 'bittersweet bright any' },
+  { p: 'I vi IV V', name: 'the doo-wop loop', who: '1950s ballads', m: 'bittersweet bright' },
+  { p: 'I vi ii V', name: 'the circle-of-fifths turnaround', who: 'jazz and doo-wop standard', m: 'bittersweet dreamy' },
+  { p: 'IV V vi I', name: 'the hopscotch loop', who: 'common in pop since 2010', m: 'bittersweet any' },
+  { p: 'vi iii IV I', name: 'the middle of the Pachelbel canon', who: 'Pachelbel canon chain', m: 'sad bittersweet dreamy' },
+  { p: 'I V vi iii', name: 'the start of the Pachelbel canon', who: 'Pachelbel canon chain', m: 'bittersweet dreamy' },
+  { p: 'vi ii V I', name: 'a run of falling fifths from the minor chord home', who: 'circle-of-fifths chain', m: 'bittersweet bright' },
+  { p: 'iii vi ii V', name: 'a run of falling fifths all the way round', who: 'circle-of-fifths chain', m: 'dreamy bittersweet' },
+  { p: 'vi ii IV V', name: 'two minor chords, then a climb', who: 'minor-key pop', m: 'sad' },
+  { p: 'ii IV vi V', name: 'a loop that never touches home', who: 'open-ended pop loop', m: 'dreamy sad' },
+  { p: 'vi IV ii V', name: 'a minor chord, falling thirds, then the five chord left hanging', who: 'minor-key pop', m: 'sad dark' },
+  { p: 'IV I V vi', name: 'the four-chord loop started on IV, ending deceptively on vi', who: 'Axis progression', m: 'sad bittersweet' },
+  { p: 'vi V IV iii', name: 'a stepwise fall from the minor chord', who: 'descending lament line', m: 'sad dark' }
+];
+/* how well a chord order follows functional harmony, and how well it fits the mood. Returns {v, notes} */
+function harmony(seq, mood) {
+  const n = seq.length;
+  let v = 0;
+  const notes = [];
+  if (!seq.every(l => DEG[l] != null)) v -= 0.6; /* a borrowed chord: allowed only when asked for */
+  let circle = 0, retro = 0;
+  for (let i = 0; i < n; i++) {
+    const a = seq[i], b = seq[(i + 1) % n];
+    const m = motionOf(a, b);
+    if (m) { v += m[1] * (i === n - 1 ? 0.7 : 1); if (m[0] === 'down a fifth') circle++; }
+    if (FUNC[a] === 'D' && FUNC[b] === 'P') retro++;
+  }
+  v -= 0.15 * retro; /* V to IV: rock uses it all the time (392 against 514 IV to V in the rock corpus), so only a small cost */
+  /* the phrase model: tonic, then predominant, then dominant, then back to tonic */
+  const fs = seq.map(l => FUNC[l] || 'x').join('');
+  if (/T+P+D/.test(fs + fs)) v += 0.4;
+  const last = seq[n - 1], first = seq[0];
+  const minors = seq.filter(l => l === 'vi' || l === 'ii' || l === 'iii').length;
+  const M = mood || 'any';
+  const end = last + '>' + first;
+  if (M === 'sad' || M === 'dark') {
+    if (first === 'vi') v += 1.0; else if (seq.includes('vi')) v += 0.3; else v -= 0.8;
+    v += 0.35 * Math.min(minors, 3);
+    if (end === 'V>I') v -= 0.8; /* the strong home cadence closes the wound; sad loops avoid it */
+    if (end === 'V>vi') v += 0.5; /* deceptive: the ear expects home and gets the minor chord */
+    if (/V>vi|IV>vi|iii>vi|ii>vi/.test(end)) v += 0.2;
+    for (let i = 0; i < n - 1; i++) if (DEG[seq[i + 1]] === DEG[seq[i]] - 1) v += 0.15; /* stepwise fall, the lament shape */
+  } else if (M === 'bittersweet') {
+    if (seq.includes('vi') || seq.includes('iii')) v += 0.5;
+    if (seq.includes('I') || seq.includes('IV')) v += 0.3;
+    if (seq.join(' ').includes('V iii') || seq.join(' ').includes('V vi')) v += 0.4;
+    if (end === 'V>I') v -= 0.3;
+  } else if (M === 'dreamy') {
+    if (/IV>I|I>IV|ii>IV|IV>ii/.test(seq.map((l, i) => l + '>' + seq[(i + 1) % n]).join(' '))) v += 0.4;
+    if (end === 'V>I') v -= 0.4;
+    if (seq.includes('iii') || seq.includes('ii')) v += 0.3;
+  } else if (M === 'bright') {
+    if (first === 'I') v += 0.6;
+    if (end === 'V>I' || end === 'IV>I') v += 0.5;
+    v -= 0.2 * Math.max(0, minors - 1);
+  }
+  if (circle >= 2) notes.push(`${circle} of the moves fall by a fifth, round the circle of fifths, the strongest pull there is between chords`);
+  else if (circle === 1) notes.push('one move falls by a fifth (circle of fifths), the strongest pull between chords');
+  const cad = { 'V>I': 'The loop closes with V to I, the full home cadence', 'IV>I': 'The loop closes with IV to I, the soft "amen" cadence', 'V>vi': 'The loop closes with V to vi, a deceptive cadence: the ear expects home and gets the minor chord', 'IV>vi': 'The loop goes from IV back to vi, so the minor chord keeps feeling like home' };
+  if (cad[end]) notes.push(cad[end]);
+  else if (last === 'V') notes.push('The loop ends on V, a half cadence, so it hangs open');
+  else if (last === 'IV') notes.push('The loop ends on IV and never resolves, so it keeps floating');
+  if ((M === 'sad' || M === 'dark') && first === 'vi') notes.push('It starts on vi, so the minor chord sounds like home while every chord stays in the key');
+  return { v, notes };
+}
+function foundationPlans(mood, avail, len) {
+  return FOUNDATION.filter(x => x.m.split(' ').includes(mood) || mood === 'any').map(x => x.p.split(' ')).filter(p => p.length === len && p.every(l => avail.has(l)));
+}
+const foundationOf = seq => FOUNDATION.find(x => x.p === seq.join(' '));
+
 /* ---------- plans (chord roots) ---------- */
 const MOODS = {
   any: { start: { I: 1, vi: 1, IV: 1, ii: 0.4, iii: 0.3, V: 0.3 }, W: {}, C: {} },
@@ -578,6 +670,8 @@ function planScore(seq, st, mood) {
   v += (wget(st, 'minor') + (M.W.minor || 0)) * seq.filter(l => MINOR_LABELS[l]).length / n;
   v += (wget(st, 'borrow') + (M.W.borrow || 0)) * seq.filter(isBorrowed).length;
   v -= 0.5 * (n - new Set(seq).size); /* a repeated chord root in a short loop wastes a slot */
+  if (foundationOf(seq) && n - new Set(seq).size === 1) v += 0.5; /* a held chord in a known loop (I iii IV IV) is on purpose */
+  v += wget(st, 'func') * harmony(seq, mood).v; /* the foundation outweighs the older corpus counts */
   return v;
 }
 
@@ -764,20 +858,27 @@ function applyEdits(shapes, edits, n) {
 }
 
 /* ---------- batch ---------- */
-const STRAT_PRIOR = { song: 1.6, anchor: 0.3, melody: 0.3, colour: 0.1 };
+const STRAT_PRIOR = { foundation: 2.2, song: 0.9, anchor: 0.3, melody: 0.3, colour: 0.1 };
 function stratOrder(st, r) {
   const ks = Object.keys(STRATS);
   const o = ks.map(k => ({ k, v: (STRAT_PRIOR[k] || 0) + ((st.strat && st.strat[k]) || 0) + r() * 1.2 })).sort((a, b) => b.v - a.v).map(x => x.k);
   /* real-song loops get two slots in a batch unless the user has turned against them */
-  if (!(st.strat && st.strat.song < -0.5)) o.splice(2, 0, 'song');
+  if (!(st.strat && st.strat.foundation < -0.5)) o.splice(2, 0, 'foundation');
   return o;
 }
 function generate(ctx, o) {
   o = o || {};
   const st = ctx.st, mood = o.mood || 'any', count = o.count || 6, len = o.len || 4;
+  /* in-key chords only unless borrowed chords are switched on */
+  const availAll = ctx.avail;
+  ctx.mood = mood; ctx.allowBorrow = !!o.allowBorrow;
+  if (!o.allowBorrow) ctx.avail = new Set([...availAll].filter(l => DEG[l] != null));
+  try { return generateIn(ctx, o, st, mood, count, len); } finally { ctx.avail = availAll; }
+}
+function generateIn(ctx, o, st, mood, count, len) {
   const r = rnd(o.seed || (Date.now() & 0xffffffff));
   const M = MOODS[mood] || MOODS.any;
-  const order = stratOrder(st, r);
+  const order = stratOrder(st, r).filter(k => o.allowBorrow || k !== 'colour');
   const results = [];
   const usedPlans = new Set(o.avoidPlans || []);
   const usedShapes = new Map();
@@ -787,7 +888,8 @@ function generate(ctx, o) {
     const strat = order[si++ % order.length];
     let plans;
     let srcOf = null;
-    if (strat === 'schema') plans = SCHEMAS.map(s => s.split(' ')).filter(p => p.length === len && p.every(l => ctx.avail.has(l)));
+    if (strat === 'foundation') plans = foundationPlans(mood, ctx.avail, len).concat(samplePlans(r, mood, ctx.avail, st, 40, false, len));
+    else if (strat === 'schema') plans = SCHEMAS.map(s => s.split(' ')).filter(p => p.length === len && p.every(l => ctx.avail.has(l)));
     else if (strat === 'song') { const w = songWindows(ctx, mood, len, r, usedPlans); plans = w.map(x => x.plan); srcOf = new Map(w.map(x => [x.plan.join(' '), x])); }
     else plans = samplePlans(r, mood, ctx.avail, st, 50, strat === 'colour', len);
     plans = plans.filter(p => !usedPlans.has(p.join(' ')));
@@ -856,6 +958,10 @@ function explain(chs, ctx, strat, f, src) {
   f = f || features(chs, ctx.st);
   const out = [];
   out.push(`${STRATS[strat] ? STRATS[strat].name + '. ' : ''}In ${keyLabel(key)}: ${chs.map(c => displayLabel(c.label, key)).join(' ')}.`);
+  const fnd = foundationOf(chs.map(c => c.label));
+  if (fnd && !src) out.push(`This is ${fnd.name} (${fnd.who}).`);
+  const hn = harmony(chs.map(c => c.label), ctx.mood || 'any').notes;
+  if (hn.length) out.push(hn.slice(0, 2).map(x => x[0].toUpperCase() + x.slice(1)).join('. ') + '.');
   if (src) out.push(`Built on ${src.artist}, ${src.song} (${src.section}: ${src.prog}), moved to this key and voiced for this tuning.`);
   const L = chs.map(c => c.label);
   const at = pred => { for (let i = 0; i < n; i++) if (pred(i)) return i + 1; return 0; };
@@ -1106,6 +1212,7 @@ const WHOLE_RX = /\b(all (the |four |4 )?chords|every chord|everything|whole (th
 function revise(ctx, loop, text, o) {
   o = o || {};
   const n = loop.shapes.length;
+  if (loop.mood) ctx.mood = loop.mood;
   if (!o.inner && UNDO_RX.test(String(text || ''))) return { parsed: parseCritique('', n, []), heard: 'go back to the version before', loop: null, undo: true };
   const names0 = loop.names || loop.shapes.map(s => { const c = chordFromShape(ctx, s); return c ? c.name : ''; });
   const pe = parseEdits(text, n, names0, ctx.T);
@@ -1189,6 +1296,7 @@ function revise(ctx, loop, text, o) {
       const pos = idx[i];
       for (const l of ctx.avail) {
         if (l === plan0[pos]) continue;
+        if (!ctx.allowBorrow && DEG[l] == null) continue;
         const s2 = seq.slice(); s2[pos] = l;
         if (s2[(pos + n - 1) % n] === l || s2[(pos + 1) % n] === l) continue;
         if (s2.filter(isBorrowed).length > 1) continue;

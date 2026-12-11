@@ -31,9 +31,9 @@ const ctxKey = (t, k) => t.notes.join('-') + '|' + k.tonic + (k.minor ? 'm' : ''
 let CTX = null;
 function getCtx(t, k) {
   const ck = ctxKey(t, k);
-  if (CTX && CTX.ck === ck) { CTX.st = eng().st; return CTX; }
+  if (CTX && CTX.ck === ck) { CTX.st = eng().st; CTX.allowBorrow = !!eng().prefs.borrow; return CTX; }
   CTX = E.context({ notes: t.notes }, k, eng().st);
-  CTX.ck = ck;
+  CTX.ck = ck; CTX.allowBorrow = !!eng().prefs.borrow;
   return CTX;
 }
 function bucket(t, k) {
@@ -182,6 +182,7 @@ function viewEngine() {
         <label class="fld"><span class="small muted">&nbsp;</span><select id="egMode"><option value="0" ${!k.minor ? 'selected' : ''}>major</option><option value="1" ${k.minor ? 'selected' : ''}>minor</option></select></label>
       </div>
       <div class="fld"><span class="small muted">Mood</span><div class="eg-moods" role="radiogroup" aria-label="Mood">${Object.keys(MOOD_NAMES).map(m => `<button type="button" role="radio" aria-checked="${m === mood}" class="tag ${m === mood ? 'on' : ''}" data-mood="${m}">${MOOD_NAMES[m]}</button>`).join('')}</div></div>
+      <label class="row gap small"><input type="checkbox" id="egBorrow" ${P.borrow ? 'checked' : ''}> Allow chords from outside the key (off: every chord stays in ${esc(E.keyLabel(k))})</label>
       <div class="row gap wrap"><button type="button" class="btn primary" id="egGo">${loops.length ? 'Make new loops' : 'Make loops'}</button>
         <span class="small muted">${loops.some(L => L.verdict === 'like') ? 'Loops you liked stay. The rest are replaced.' : 'Shapes are string 6 to string 1, no capo.'}</span></div>
     </section>
@@ -239,7 +240,7 @@ function makeLoops(t, k) {
     try {
       const ctx = getCtx(t, k);
       const keepL = b.loops.filter(L => L.verdict === 'like' || L.saved);
-      const res = E.generate(ctx, { mood: P.mood || 'any', count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')), avoidShapes: [] });
+      const res = E.generate(ctx, { mood: P.mood || 'any', allowBorrow: !!P.borrow, count: 6, avoidPlans: keepL.map(L => cur(L).plan.join(' ')), avoidShapes: [] });
       res.forEach(r => E.observe(eng().st, r));
       b.old = b.loops.filter(L => !keepL.includes(L)).concat(b.old || []).slice(0, 30);
       b.loops = keepL.concat(res.map(r => ({ id: uid('e'), strat: r.strat, mood: r.mood, bpm: 66, v: 0, versions: [{ shapes: r.shapes, names: r.names, plan: r.plan, why: r.why, f: r.f, src: r.src, at: Date.now() }] })));
@@ -294,6 +295,7 @@ function bind(t, k) {
   $('#egKey').onchange = setKey; $('#egMode').onchange = setKey;
   $('#egLearn').ontoggle = e => { showLearn = e.target.open; };
   $('#egReset').onclick = () => { if (!confirm('Forget every like, dislike and critique the engine has learned from? Your saved progressions stay.')) return; eng().st = E.newState(); eng().learned = null; CTX = null; save(); viewEngine(); G.toast('The engine starts fresh.'); };
+  $('#egBorrow').onchange = e => { P.borrow = e.target.checked; save(); if (CTX) CTX.allowBorrow = P.borrow; };
   $('#egGo').onclick = () => { if (!busy) makeLoops(t, k); };
   const b = bucket(t, k);
   const find = id => b.loops.find(L => L.id === id);
