@@ -244,7 +244,7 @@ const TUNING_LIB = {
   /* DAEAC#E: Ben's five cleared loops and his first-ranked chord in each ranking group (2 Dec 2026) */
   '38-45-52-57-61-64': '442000 002000 x00000 220010 600000 400000 200000 x20000 x40000 002002 224000 x40200 740000 740200 x04000 x02000 x00410 240000 640000 004000 x00030 750000 077000 022000 x44200 452000 009000 002410 042000 224200 444000 400010 440000',
   /* open D: Lizzy McAlpine Doomsday, Tallest Man on Earth The Gardener (research 6 Dec) */
-  '38-45-50-54-57-62': '000000 033300 055500 x40000 x20020 x20120 x20000 440000 5x0000',
+  '38-45-50-54-57-62': '000000 033300 055500 x40000 x20020 x20120 x20000 440000 5x0000 000000 000002 000020 000022 000030 000040 000042 000100 000300 002000 002200 002300 003300 005000 020020 022100 022200 033300 044300 044400 055400 055500 077700 088800 097000 099900 220000 220100 222100 222122 222200 222222 2x0000 333333 440000 442300 444000 444300 444344 4x0000 550000 554000 555400 555455 555500 555555 5x0000 770000 772000 777600 777700 777777 880880 999899 x00000 x00050 x00100 x02100 x02300 x02304 x02305 x10000 x10100 x20000 x20002 x20020 x20100 x20120 x20300 x22000 x30000 x40000 x40300 x42300 x44000 x50000 x50050 x55000 x77000 x99000',
   /* open D minor: theacousticguitarist.com open D minor lesson */
   '38-45-50-53-57-62': '000000 000100 010010 555555 777777 777877',
   /* standard: Dead Calm Chance, Slump, Sweat and Tears (the 3-3 anchor on the top strings) */
@@ -408,6 +408,7 @@ const STRATS = {
   high: { name: 'Up the neck, open strings ringing', how: 'Pick the strings one at a time so the open strings ring against the fretted notes.' },
   song: { name: 'From a real song', how: 'Play it the way the song does: slow, let each chord ring, and listen for the colour note.' },
   foundation: { name: 'Built from how progressions work', how: 'Strum or pick. The chord order follows functional harmony: which chords pull toward which, and how the loop lands.' },
+  claude: { name: 'Written by Claude', how: 'Strum or pick. Ask Claude in the chat above why it chose these chords.' },
   anchor: { name: 'Anchored top strings', how: 'Keep the fingers on the top two strings still and let the bass and middle strings change under them.' }
 };
 function newState() { return { v: 1, W: {}, C: {}, strat: {}, shapes: {}, types: {}, trans: {}, fmean: {}, n: 0, log: [] }; }
@@ -748,8 +749,13 @@ function voice(plan, ctx, o) {
 }
 
 /* ---------- context ---------- */
+const EXTRA_LIB = {};
+/* shapes from Ben's own chord library count as known-good for that tuning */
+function setUserChords(notes, shapes) { EXTRA_LIB[notes.join('-')] = new Set(shapes); }
 function context(tuning, key, st) {
   const all = enumerate(tuning, key);
+  const ex = EXTRA_LIB[tuning.notes.join('-')];
+  if (ex) all.forEach(c => { if (ex.has(c.shape)) c.f.lib = 1; });
   const pools = {};
   all.forEach(c => { (pools[c.label] = pools[c.label] || []).push(c); });
   return { tuning, key, T: tuning.notes, st, all, pools, avail: new Set(Object.keys(pools)) };
@@ -1478,6 +1484,10 @@ function relearn(st, sources, progress) {
   const n = { like: 0, dislike: 0, critique: 0, edit: 0, prog: 0, verdict: 0, skipped: 0 };
   const fallbackT = sources.notes;
   const evs = (sources.log || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0));
+  const PASSES = 2;
+  let n1 = null;
+  for (let pass = 0; pass < PASSES; pass++) {
+  if (pass === 1) { n1 = JSON.parse(JSON.stringify(n)); fresh.st_pass = 1; }
   evs.forEach(e => {
     try {
       const T = e.tn ? e.tn.split('-').map(Number) : fallbackT;
@@ -1488,7 +1498,10 @@ function relearn(st, sources, progress) {
       if (!loop) { n.skipped++; return; }
       if (e.k === 'like' || e.k === 'dislike') { learnVerdict(ctx, loop, e.k === 'like' ? 1 : -1, e.w || 1); n[e.k]++; }
       else if (e.k === 'critique' && e.x) { learnCritique(ctx, loop, parseCritique(e.x, loop.shapes.length, ctx.all && chordNames(ctx, loop)), e.x); n.critique++; }
-      else if (e.k === 'edit' && e.s2) {
+      else if (e.k === 'compare' && e.l) {
+        const losers = e.l.map(x => asLoop(ctx, x.split(' '))).filter(Boolean);
+        if (losers.length) { learnCompare(ctx, loop, losers, e.x); n.compare = (n.compare || 0) + 1; }
+      } else if (e.k === 'edit' && e.s2) {
         const after = e.s2.split(' '), done = [];
         after.forEach((x, i) => { if (x !== loop.shapes[i]) done.push({ i }); });
         learnEdit(ctx, loop, { shapes: after }, { done }); n.edit++;
@@ -1521,8 +1534,70 @@ function relearn(st, sources, progress) {
       n.prog++; if (pr.own) n.own = (n.own || 0) + 1;
     } catch (err) { n.skipped++; }
   });
-  fresh.learnedAt = Date.now(); fresh.learnedFrom = n;
-  return { st: fresh, counts: n };
+  }
+  /* two passes over everything: each reaction was a small step when it happened; going through the whole history twice
+     lets old and new reactions settle against each other instead of the latest one winning */
+  delete fresh.st_pass;
+  const counts = n1 || n;
+  fresh.learnedAt = Date.now(); fresh.learnedFrom = counts;
+  /* what changed against the weights before this run */
+  const shifts = [];
+  for (const k in Object.assign({}, fresh.W, st.W || {})) { const d = fin(fresh.W[k]) - fin(st.W && st.W[k]); if (Math.abs(d) >= 0.05) shifts.push({ k, d, t: W_TEXT[k] || k, now: fin(fresh.W[k]) }); }
+  for (const k in Object.assign({}, fresh.C, st.C || {})) { const d = fin(fresh.C[k]) - fin(st.C && st.C[k]); if (Math.abs(d) >= 0.05) shifts.push({ k, d, t: C_TEXT[k] || k, now: fin(fresh.C[k]) }); }
+  shifts.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  return { st: fresh, counts, shifts: shifts.slice(0, 6) };
+}
+/* ---------- compare mode: one loop in four versions ---------- */
+function variants(ctx, loop, n) {
+  n = n || 4;
+  const st = ctx.st, plan = loop.plan, mood = loop.mood || 'any';
+  const M = MOODS[mood] || MOODS.any;
+  const out = [{ strat: loop.strat, shapes: loop.shapes.slice(), names: loop.names.slice(), plan: plan.slice(), f: loop.f, how: 'the version you have now' }];
+  const seen = new Set([loop.shapes.join(' ')]);
+  const tries = [['melody', 'a tune on the top string'], ['walk', 'a walking bass'], ['strum', 'big full strums'], ['pedal', 'one bass note held under everything'], ['high', 'up the neck with open strings ringing'], ['anchor', 'the top strings held still']];
+  for (const [strat, how] of tries) {
+    if (out.length >= n) break;
+    const opts = { strat, ov: Object.assign({}, M.W, stratW(strat)), chordAll: M.C };
+    if (strat === 'pedal') {
+      const pb = ctx.T[0];
+      if (![0, 7].includes(pc(pb - frameTonic(ctx.key)))) continue;
+      opts.pedalBass = pb; opts.ov = Object.assign({}, opts.ov, { bass: -wget(st, 'bass'), bdist: -wget(st, 'bdist'), pedal: 1.5 }); opts.chordAll = Object.assign({}, M.C, { rootpos: -0.7 });
+    }
+    const v = voice(plan, ctx, opts);
+    const pickV = v.find(c => out.every(o => c.chs.filter((x, i) => x.shape !== o.shapes[i]).length >= 2));
+    if (!pickV) continue;
+    seen.add(pickV.chs.map(x => x.shape).join(' '));
+    const pk = pack(Object.assign({}, pickV, { strat, plan }), ctx, mood);
+    pk.how = how; out.push(pk);
+  }
+  return out;
+}
+/* Ben picked one version over the others, the clearest signal there is. Each (winner, loser) pair moves the weights toward the winner */
+function learnCompare(ctx, winner, losers, why) {
+  const st = ctx.st, lr = 0.3;
+  const cw = winner.shapes.map(x => chordFromShape(ctx, x)).filter(Boolean);
+  const fw = features(cw, st);
+  losers.forEach(l => {
+    const cl = l.shapes.map(x => chordFromShape(ctx, x)).filter(Boolean);
+    const fl = features(cl, st);
+    for (const k in W0) if (isFinite(fw[k]) && isFinite(fl[k])) bump(st.W, k, lr * (fw[k] - fl[k]) / losers.length);
+    for (const k in C0) {
+      const a = cw.reduce((t, c) => t + fin(c.f[k]), 0) / Math.max(1, cw.length), b = cl.reduce((t, c) => t + fin(c.f[k]), 0) / Math.max(1, cl.length);
+      bump(st.C, k, lr * 0.8 * (a - b) / losers.length);
+    }
+    if (l.strat && l.strat !== winner.strat) bump(st.strat, l.strat, -0.15, 3);
+    cl.forEach(c => { if (!cw.some(w => w.sig === c.sig)) bump(st.types, typeKey(c), -0.08, 3); });
+  });
+  if (winner.strat) bump(st.strat, winner.strat, 0.3, 3);
+  cw.forEach(c => bump(st.types, typeKey(c), 0.2, 3));
+  if (why && String(why).trim()) {
+    /* the reason he gives: the aspects he names get pushed the way he said */
+    const p = parseCritique(why, winner.shapes.length, winner.names);
+    const o = aspectOverrides(p.aspects, 1);
+    for (const k in o.W) bump(st.W, k, LR * 0.6 * o.W[k]);
+    for (const k in o.C) bump(st.C, k, LR * 0.6 * o.C[k]);
+  }
+  if (!ctx.quiet) logEv(st, { t: Date.now(), k: 'compare', s: winner.shapes.join(' '), st: winner.strat, l: losers.map(l => l.shapes.join(' ')), x: why ? String(why).slice(0, 300) : undefined, tn: ctx.T.join('-'), key: ctx.key });
 }
 /* Ben's style: how often each kind of root move appears in his progressions, plus what to avoid copying */
 function learnStyle(st, ctx, loop, w) {
@@ -1552,6 +1627,7 @@ function logEv(st, e) { st.log = st.log || []; st.log.push(e); if (st.log.length
 
 /* plain-language summary of what changed from the starting weights */
 const W_TEXT = {
+  func: 'following functional harmony (circle of fifths, cadences)', style: 'moves like the progressions you wrote',
   expect: 'familiar chord changes', surp: 'one surprising change', novel: 'unusual chord changes overall', vl: 'small moves between chords (more negative = smoother)', roof: 'a top note that never moves (negative = avoid)',
   melody: 'a top note that moves like a tune', bass: 'a bass that walks', bdist: 'a different bass note on every chord', contrary: 'bass and top moving in opposite directions',
   susp: 'a note that hangs over and resolves', common: 'shared notes between chords', tension: 'building tension toward the end', pull: 'the last chord pulling back to the first',
@@ -1559,6 +1635,7 @@ const W_TEXT = {
   variety: 'different chord types', power: 'full, many-string chords', pedal: 'one bass note under everything', high: 'high top notes', tonic: 'reaching the home chord'
 };
 const C_TEXT = {
+  inner: 'a muted string in the middle (negative = avoid)', strum: 'full chords you can strum across', clarity: 'a clear chord with one colour note', fam: 'familiar chord types', lib: 'chords known to work in this tuning',
   full: 'many strings', low: 'a low bass', gap: 'a fifth or third just above the bass', rough: 'clashing notes', mud: 'close notes low down (mud)', open: 'open strings ringing',
   rub: 'a half-step rub over a bass', ext: 'extra colour notes (7ths, 9ths)', fingers: 'many fingers (negative = fewer)', stretch: 'wide stretches (negative = avoid)',
   height: 'shapes high on the neck', rootpos: 'the chord root in the bass', third: 'a clear major or minor third', dbl: 'a doubled note'
@@ -1574,7 +1651,7 @@ function summary(st) {
 
 const API = {
   displayLabel, pc, NAMES, noteName, keyLabel, guessKey, frameTonic, identify, enumerate, context, generate, revise, parseCritique, heardText,
-  learnVerdict, learnCritique, learnEdit, relearn, cleanState, keyOfShapes, keyFromText, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
+  learnVerdict, learnCritique, learnEdit, relearn, cleanState, variants, learnCompare, setUserChords, harmony, foundationOf, keyOfShapes, keyFromText, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
   W0, C0, shapeText, parseShape, describeChanges, _internal: { tp, surprisal, CORPUS, TRANS: () => TRANS, voice, planScore, samplePlans }
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else window.GEngine = API;

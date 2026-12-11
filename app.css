@@ -572,3 +572,16 @@ input[type=text].prec-n:focus { outline: none; border-bottom-color: var(--accent
 .eg-undo { margin-top: 8px; }
 .eg-old { list-style: none; padding: 0; margin: 8px 0; }
 .eg-old li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.eg-claude { margin: 0 0 18px; max-width: 640px; border: 1px solid var(--rule); border-radius: 12px; padding: 10px 14px; background: var(--sheet); }
+.eg-claude summary { cursor: pointer; font: 500 17px/1.3 var(--f-d); padding: 4px 0; }
+.cl-key input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; font: inherit; background: var(--paper); color: inherit; }
+.cl-log { list-style: none; padding: 0; margin: 10px 0; max-height: 52vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.cl-log li div { margin-top: 2px; line-height: 1.45; }
+.cl-you { align-self: flex-end; max-width: 85%; background: var(--well); padding: 8px 12px; border-radius: 12px; }
+.cl-claude { max-width: 95%; }
+.cl-note { color: #b3402f; }
+.eg-cmp { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; }
+.eg-cmpl { padding-left: 20px; margin: 8px 0; }
+.eg-cmpl li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.eg-cmpl li.on { background: var(--well); }
+.eg-cmpl p { margin: 4px 0 0; }
