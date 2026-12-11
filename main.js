@@ -32,6 +32,7 @@ function route() {
   if (!h) h = LIB.settings.start || 'home';
   const live = [...LIB.items.values()].some(v => !v.deleted && v.kind !== 'tuning');
   if (!LIB.settings.onboarded && !live && h !== 'welcome') h = 'welcome';
+  if (/^import-/.test(h) && G.importCoach) { G.importCoach(h.slice(7)); return; }
   const m = h.match(/^([cprl])-(.+)$/);
   try {
     if (m) ({ c: G.viewChord, p: G.viewProg, r: G.viewRiff, l: G.viewCollection })[m[1]](m[2]);

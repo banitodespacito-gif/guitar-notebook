@@ -138,6 +138,29 @@ function asProg(L, t) {
 }
 
 let player = null, busy = false, showLearn = false;
+const COACH_URL = 'https://claude.ai/artifact/GJyf5MiGBFWECX1u7wDhkA';
+/* everything the coach needs, as one pasteable code */
+function coachCode() {
+  const t = tuningNow(), k = keyFor(t), e = eng(), st = e.st;
+  const pick = o => { const r = {}; for (const x in o || {}) if (isFinite(o[x]) && Math.abs(o[x]) >= 0.02) r[x] = +o[x].toFixed(3); return r; };
+  const data = { v: 1, at: Date.now(), tuning: { name: G.tLabel(t), notes: t.notes }, key: k, mood: e.prefs.mood || 'any', borrow: !!e.prefs.borrow,
+    progs: ownProgs().slice(0, 60).map(p => ({ n: p.name, own: p.own, key: p.key, t: p.notes, s: p.shapes })),
+    chords: G.all('chord').filter(c => c.frets && c.tuning && c.tuning.notes.join('-') === t.notes.join('-')).slice(0, 120).map(c => shapeText(c.frets)),
+    st: { W: pick(st.W), C: pick(st.C), strat: pick(st.strat), types: pick(st.types), style: st.style || null, fmean: pick(st.fmean) } };
+  return btoa(unescape(encodeURIComponent(JSON.stringify(data))));
+}
+/* a loop sent back from the coach: #import-<code> */
+G.importCoach = code => {
+  try {
+    const d = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, '+').replace(/_/g, '/')))));
+    const notes = d.t || tuningNow().notes;
+    const tn = G.tunings().find(x => x.notes.join('-') === notes.join('-')) || { id: 't-coach', name: G.tLetters(notes), notes };
+    const items = d.s.map((sh, i) => { const frets = parseShape(sh); return { k: uid('k'), name: (d.names || [])[i] || '', frets, fingers: [], fingersAuto: true, barres: [], pos: G.windowStart(frets), beats: 4, ref: null }; });
+    const p = G.save(Object.assign(G.newProg(), { name: d.n || 'Coach loop', items, tuning: snapTuning(tn), capo: 0, bpm: 66, key: d.key || '', tags: ['claude', 'coach'], notes: d.why || 'Written with the Claude coach.' }));
+    G.toast('Added to My progressions.');
+    location.hash = 'p-' + p.id;
+  } catch (e) { console.error(e); G.toast('That coach link could not be read.'); location.hash = 'progressions'; }
+};
 const DRAFT = {};
 const CMP = {}; /* loop id -> { vs: [4 versions], pick } */
 function cmpHtml(L, t) {
@@ -155,7 +178,7 @@ let autoTried = null; /* critique text per loop, kept when the page redraws */
 /* ---------- Learn button: replay everything and take in Ben's own progressions ---------- */
 function ownProgs() {
   return G.all('prog').map(p => ({
-    name: p.name, key: p.key || null, own: !(p.tags || []).some(t => t === 'engine' || t === 'experimental'), stamp: p.id + ':' + (p.at || p.updated || p.created || ''),
+    name: p.name, key: p.key || null, own: !(p.tags || []).some(t => t === 'engine' || t === 'experimental' || t === 'claude'), stamp: p.id + ':' + (p.at || p.updated || p.created || ''),
     notes: (p.tuning && p.tuning.notes) || G.current().tuning.notes,
     shapes: (p.items || []).map(it => it && it.frets && it.frets.some(f => f != null) ? shapeText(it.frets) : null)
   })).filter(p => p.shapes.filter(Boolean).length >= 2);
@@ -279,7 +302,11 @@ function viewEngine() {
       <button type="button" class="btn primary" id="egRelearn">Learn</button>
       <p class="small">${learnLine()}</p>
     </section>
-    ${G.claudePanel ? G.claudePanel() : ''}
+    <details class="eg-claude"><summary>Ask Claude (free, on your Claude plan)</summary>
+      <p class="small">The coach is a page on claude.ai, so it runs on your normal Claude usage at no extra cost. Copy your coach code here, open the coach, and paste it in once. Loops it writes come back here with one tap.</p>
+      <div class="row gap wrap"><button type="button" class="btn primary sm" id="egCoachCopy">Copy coach code</button><a class="btn ghost sm" href="${COACH_URL}" target="_blank" rel="noopener">Open the coach</a></div>
+      <textarea id="egCoachCode" class="mono small" rows="3" readonly hidden></textarea>
+    </details>
     <section class="eg-ctl">
       <label class="fld"><span class="small muted">Tuning</span><select id="egTun">${tunOpts}</select></label>
       <div class="eg-key">
@@ -299,7 +326,6 @@ function viewEngine() {
     </details>
   </div>`;
   bind(t, k);
-  if (G.claudeBind) G.claudeBind();
   /* a progression was written, changed or accepted since the last learn: learn again on its own */
   const pk = progKey();
   if (!busy && pk && autoTried !== pk && (!eng().learned || eng().learned.progKey !== pk)) { autoTried = pk; relearnAll(); }
@@ -475,6 +501,7 @@ function bind(t, k) {
     const bb = x.closest('[data-bring]');
     if (bb) { const i = b.old.findIndex(q => q.id === bb.dataset.bring); if (i >= 0) { const L = b.old.splice(i, 1)[0]; if (L.verdict === 'dislike') L.verdict = null; b.loops.unshift(L); save(); viewEngine(); G.toast('It is back at the top.'); } return; }
   };
+  $('#egCoachCopy').onclick = async () => { const c = coachCode(); const ta = $('#egCoachCode'); ta.value = c; ta.hidden = false; try { await navigator.clipboard.writeText(c); G.toast('Coach code copied. Paste it into the coach.'); } catch (e) { ta.select(); G.toast('Select the code below and copy it.'); } };
   $('#egRelearn').onclick = () => { if (!busy) relearnAll(); };
   $$('[data-crit]').forEach(ta => { ta.oninput = () => { DRAFT[ta.dataset.crit] = ta.value; if (rec && rec.id === ta.dataset.crit) { rec.base = ta.value.trim(); rec.live = ''; } }; });
   $$('[data-crit]').forEach(ta => { ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { const L = find(ta.dataset.crit); fix(L, ta.value, t, k); } }; });
