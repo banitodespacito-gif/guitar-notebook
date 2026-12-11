@@ -397,7 +397,7 @@ function chordFeatures(s, fr, id, fing, minF, maxF) {
 
 /* ---------- weights (what the engine values; critiques move these) ---------- */
 const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.6, rootpos: 0.7, third: 0.25, dbl: -0.05, clarity: 0.6, fam: 0.7, lib: 0.7, inner: -1.4, strum: 0.6 };
-const W0 = { func: 1.4, expect: 0.5, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
+const W0 = { func: 1.4, style: 1.5, expect: 0.5, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
 const STRATS = {
   melody: { name: 'Singing top line', how: 'The top note carries a tune, so pick or strum so the high string comes through.' },
   walk: { name: 'Walking bass', how: 'Thumb on the bass, fingers on the top strings. Let the bass walk.' },
@@ -678,7 +678,7 @@ function planScore(seq, st, mood) {
   v += (wget(st, 'borrow') + (M.W.borrow || 0)) * seq.filter(isBorrowed).length;
   v -= 0.5 * (n - new Set(seq).size); /* a repeated chord root in a short loop wastes a slot */
   if (foundationOf(seq) && n - new Set(seq).size === 1) v += 0.5; /* a held chord in a known loop (I iii IV IV) is on purpose */
-  v += wget(st, 'func') * harmony(seq, mood).v; /* the foundation outweighs the older corpus counts */
+  v += wget(st, 'func') * harmony(seq, mood).v + wget(st, 'style') * styleScore(seq, st); /* the foundation outweighs the older corpus counts */
   return v;
 }
 
@@ -915,7 +915,7 @@ function generateCore(ctx, o, st, mood, count, len, RS, RP) {
     const ov = Object.assign({}, M.W, stratW(strat));
     let best = null;
     for (const { p } of plans) {
-      let opts = { strat, ov, pen: c => (usedShapes.has(c.sig) ? 1.6 : 0) + 0.9 * Math.min(2, RS[c.sig] || 0), chordAll: strat === 'pedal' ? Object.assign({}, M.C, { rootpos: -0.7 }) : strat === 'walk' ? Object.assign({}, M.C, { rootpos: -0.4 }) : M.C };
+      let opts = { strat, ov, pen: c => (usedShapes.has(c.sig) ? 1.6 : 0) + 0.9 * Math.min(2, RS[c.sig] || 0) + (st.style && st.style.sigs[c.sig] ? 0.6 : 0), chordAll: strat === 'pedal' ? Object.assign({}, M.C, { rootpos: -0.7 }) : strat === 'walk' ? Object.assign({}, M.C, { rootpos: -0.4 }) : M.C };
       const src = srcOf && srcOf.get(p.join(' '));
       if (src) opts.spec = src.spec;
       if (strat === 'pedal') {
@@ -1391,12 +1391,12 @@ function observe(st, loop) {
   const a = Math.max(0.05, 1 / st.n);
   for (const k in loop.f) { if (!isFinite(loop.f[k])) continue; st.fmean[k] = !isFinite(st.fmean[k]) ? loop.f[k] : st.fmean[k] * (1 - a) + loop.f[k] * a; }
 }
-function learnVerdict(ctx, loop, sign, strength) {
+function learnVerdict(ctx, loop, sign, strength, opt) {
   const st = ctx.st, s = sign * (strength || 1);
   learnFeatures(st, loop.f, s, LR * 1.2);
   bump(st.strat, loop.strat, 0.35 * s, 3);
   const chs = loop.shapes.map(x => chordFromShape(ctx, x)).filter(Boolean);
-  chs.forEach(c => { bump(st.shapes, c.sig, 0.5 * s, 3); bump(st.types, typeKey(c), 0.25 * s, 3); });
+  chs.forEach(c => { if (!(opt && opt.noShapes)) bump(st.shapes, c.sig, 0.5 * s, 3); bump(st.types, typeKey(c), 0.25 * s, 3); });
   const L = loop.plan, n = L.length;
   L.forEach((l, i) => bump(st.trans, l + '>' + L[(i + 1) % n], 0.3 * s, 3));
   if (!(ctx.quiet)) logEv(st, { t: Date.now(), k: sign > 0 ? 'like' : 'dislike', w: strength || 1, s: loop.shapes.join(' '), st: loop.strat, tn: ctx.T.join('-'), key: ctx.key, src: loop.src ? loop.src.song : undefined });
@@ -1513,15 +1513,34 @@ function relearn(st, sources, progress) {
       const ctx = ctxFor(pr.notes, key);
       const loop = asLoop(ctx, shapes, 'melody');
       if (!loop) { n.skipped++; return; }
-      /* his own progressions are the strongest example of what he wants */
-      learnVerdict(ctx, loop, 1, 1.3);
-      const chs = shapes.map(x => chordFromShape(ctx, x));
-      chs.forEach(c => bump(fresh.shapes, c.sig, 0.4, 3));
-      n.prog++;
+      /* the progressions Ben wrote himself are the strongest example of what he wants, accepted engine loops next.
+         The engine learns their moves and feel (chord-to-chord steps, root motion, voice movement, chord types), not their exact shapes. */
+      const w = pr.own ? 3 : 1.8;
+      learnVerdict(ctx, loop, 1, w, { noShapes: true });
+      learnStyle(fresh, ctx, loop, w);
+      n.prog++; if (pr.own) n.own = (n.own || 0) + 1;
     } catch (err) { n.skipped++; }
   });
   fresh.learnedAt = Date.now(); fresh.learnedFrom = n;
   return { st: fresh, counts: n };
+}
+/* Ben's style: how often each kind of root move appears in his progressions, plus what to avoid copying */
+function learnStyle(st, ctx, loop, w) {
+  const S = st.style = st.style || { mot: {}, n: 0, plans: {}, sigs: {} };
+  const L = loop.plan, n = L.length;
+  L.forEach((l, i) => { const m = motionOf(l, L[(i + 1) % n]); const k = m ? m[0] : (l === L[(i + 1) % n] ? 'hold' : 'outside'); S.mot[k] = (S.mot[k] || 0) + w; S.n += w; });
+  for (let r = 0; r < n; r++) S.plans[L.slice(r).concat(L.slice(0, r)).join(' ')] = 1;
+  loop.shapes.forEach(sh => { const c = chordFromShape(ctx, sh); if (c) S.sigs[c.sig] = 1; });
+}
+function styleScore(seq, st) {
+  const S = st && st.style;
+  if (!S || !S.n) return 0;
+  const n = seq.length;
+  let v = 0;
+  seq.forEach((l, i) => { const m = motionOf(l, seq[(i + 1) % n]); const k = m ? m[0] : 'outside'; v += ((S.mot[k] || 0) / S.n - 1 / 7) * 3; });
+  v /= n;
+  if (S.plans[seq.join(' ')]) v -= 1.2; /* learn from his loops, don't hand them back */
+  return v;
 }
 function chordNames(ctx, loop) { return loop.shapes.map(x => { const c = chordFromShape(ctx, x); return c ? c.name : ''; }); }
 /* older versions could store NaN after a feature was added; clear those */

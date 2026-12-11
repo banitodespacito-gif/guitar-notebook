@@ -50,12 +50,13 @@ function asProg(L, t) {
 }
 
 let player = null, busy = false, showLearn = false;
-const DRAFT = {}; /* critique text per loop, kept when the page redraws */
+const DRAFT = {};
+let autoTried = null; /* critique text per loop, kept when the page redraws */
 
 /* ---------- Learn button: replay everything and take in Ben's own progressions ---------- */
 function ownProgs() {
-  return G.all('prog').filter(p => !(p.tags || []).includes('engine')).map(p => ({
-    name: p.name, key: p.key || null,
+  return G.all('prog').map(p => ({
+    name: p.name, key: p.key || null, own: !(p.tags || []).some(t => t === 'engine' || t === 'experimental'), stamp: p.id + ':' + (p.at || p.updated || p.created || ''),
     notes: (p.tuning && p.tuning.notes) || G.current().tuning.notes,
     shapes: (p.items || []).map(it => it && it.frets && it.frets.some(f => f != null) ? shapeText(it.frets) : null)
   })).filter(p => p.shapes.filter(Boolean).length >= 2);
@@ -69,14 +70,15 @@ function expVerdicts() {
   });
   return out;
 }
+const progKey = () => ownProgs().map(p => p.stamp + ':' + p.shapes.join(' ')).sort().join('|');
 function learnLine() {
   const e = eng(), L = e.learned, nP = ownProgs().length;
   if (!L) return `Press Learn and the engine goes through everything you have liked, turned down, critiqued and changed, plus your ${nP === 1 ? '1 saved progression' : nP + ' saved progressions'}, and rebuilds what it knows from all of it. Every reaction also counts the moment you make it.`;
   const c = L.counts, since = (e.st.log || []).filter(x => x.t > L.at).length;
   const pl = (k, a, b) => k + ' ' + (k === 1 ? a : b);
-  const bits = [[c.prog, 'of your progressions', 'of your progressions'], [c.like, 'like', 'likes'], [c.dislike, 'turn-down', 'turn-downs'], [c.critique, 'critique', 'critiques'], [c.edit, 'exact change', 'exact changes'], [c.verdict, 'turned-down Experimental loop', 'turned-down Experimental loops']].filter(x => x[0]).map(x => pl(x[0], x[1], x[2]));
+  const bits = [[c.own || 0, 'progression you wrote', 'progressions you wrote'], [c.prog - (c.own || 0), 'accepted loop', 'accepted loops'], [c.like, 'like', 'likes'], [c.dislike, 'turn-down', 'turn-downs'], [c.critique, 'critique', 'critiques'], [c.edit, 'exact change', 'exact changes'], [c.verdict, 'turned-down Experimental loop', 'turned-down Experimental loops']].filter(x => x[0]).map(x => pl(x[0], x[1], x[2]));
   const when = new Date(L.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `Last learned ${when} from ${bits.join(', ') || 'nothing yet'}.${since ? ` ${since} new reaction${since > 1 ? 's' : ''} since then, already counted; press Learn to fold them in again.` : ''}${nP !== c.prog ? ` You now have ${nP} saved progression${nP === 1 ? '' : 's'}; press Learn to take ${nP === 1 ? 'it' : 'them'} in.` : ''}`;
+  return `Last learned ${when} from ${bits.join(', ') || 'nothing yet'}.${since ? ` ${since} new reaction${since > 1 ? 's' : ''} since then, already counted; press Learn to fold them in again.` : ''}`;
 }
 function relearnAll() {
   const b = $('#egRelearn'); if (b) { b.disabled = true; b.textContent = 'Learning…'; }
@@ -85,9 +87,9 @@ function relearnAll() {
     try {
       const e = eng();
       const r = E.relearn(e.st, { log: e.st.log || [], progs: ownProgs(), verdicts: expVerdicts(), notes: tuningNow().notes });
-      e.st = r.st; e.learned = { at: Date.now(), counts: r.counts }; CTX = null; save();
+      e.st = r.st; e.learned = { at: Date.now(), counts: r.counts, progKey: progKey() }; CTX = null; save();
       const c = r.counts;
-      G.toast(`Learned from ${c.prog} of your progressions and ${c.like + c.dislike + c.critique + c.edit + c.verdict} reactions.`);
+      G.toast(`Learned from ${c.own || 0} progressions you wrote, ${c.prog - (c.own || 0)} you accepted, and ${c.like + c.dislike + c.critique + c.edit + c.verdict} reactions.`);
     } catch (err) { console.error(err); G.toast('Learning hit an error: ' + err.message); }
     busy = false; viewEngine();
   }, 30);
@@ -197,6 +199,9 @@ function viewEngine() {
     </details>
   </div>`;
   bind(t, k);
+  /* a progression was written, changed or accepted since the last learn: learn again on its own */
+  const pk = progKey();
+  if (!busy && pk && autoTried !== pk && (!eng().learned || eng().learned.progKey !== pk)) { autoTried = pk; relearnAll(); }
 }
 function learnHtml(sum) {
   if (!sum.events) return '<p class="small muted">Nothing yet. Every like, dislike, save and critique moves it. Critiques move it most.</p>';
