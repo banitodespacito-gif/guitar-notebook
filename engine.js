@@ -351,6 +351,7 @@ const FAMILIAR = { '': 1, m: 1, '7': 0.9, maj7: 0.9, m7: 0.9, add9: 0.9, sus2: 0
   '5': 0.6, add11: 0.6, 'm(add11)': 0.55, '7sus4': 0.6, '6/9': 0.5, m6: 0.45, '13': 0.5, maj13: 0.4, 'm7(11)': 0.45, 'm7(add11)': 0.45, m11: 0.45, '9sus4': 0.4, maj7sus2: 0.35 };
 /* interval roughness: 0 unison .. 1 half step, by interval class, larger when low */
 const ROUGH = [0, 1, 0.55, 0.22, 0.18, 0.1, 0.45, 0.03, 0.2, 0.16, 0.35, 0.7];
+function innerMutes(fr) { const on = fr.map(f => f != null); const a = on.indexOf(true), b = on.lastIndexOf(true); for (let i = a; i <= b; i++) if (!on[i]) return true; return false; }
 function chordFeatures(s, fr, id, fing, minF, maxF) {
   let rough = 0, mud = 0, rubSemi = 0, rubTone = 0;
   const bass = s[0];
@@ -386,12 +387,16 @@ function chordFeatures(s, fr, id, fing, minF, maxF) {
     /* real songs use a clear chord plus one or two colour notes */
     clarity: id.third !== 'none' ? (id.ext <= 2 ? 1 : 0.3) : (id.ext <= 1 ? 0.6 : 0.1),
     fam: FAMILIAR[id.suf] != null ? FAMILIAR[id.suf] : 0.25,
-    lib: 0
+    lib: 0,
+    /* a muted string between sounding strings: hard to strum, sounds thin */
+    inner: innerMutes(fr) ? 1 : 0,
+    /* every string from the bass up to string 1 rings, five or six of them: a chord you can strum hard */
+    strum: !innerMutes(fr) && s.length >= 5 ? 1 : 0
   };
 }
 
 /* ---------- weights (what the engine values; critiques move these) ---------- */
-const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.1, rootpos: 0.15, third: 0.25, dbl: -0.05, clarity: 0.6, fam: 0.5, lib: 0.7 };
+const C0 = { full: 0.35, low: 0.35, gap: 0.7, rough: -0.5, mud: -0.9, open: 0.45, rub: 0.35, ext: 0.25, fingers: -0.35, stretch: -0.3, height: -0.6, rootpos: 0.7, third: 0.25, dbl: -0.05, clarity: 0.6, fam: 0.7, lib: 0.7, inner: -1.4, strum: 0.6 };
 const W0 = { func: 1.4, expect: 0.5, surp: 0.8, novel: 0, vl: -0.7, roof: -1.6, melody: 1.1, bass: 0.8, bdist: 0.5, contrary: 0.35, susp: 0.6, common: 0.35, tension: 0.45, pull: 0.6, hand: -0.5, borrow: -0.35, minor: 0, chordQ: 1.0, minQ: 0.6, variety: 0.3, power: 0.25, pedal: 0, high: -0.2, tonic: 0.1, dIIIvi: 0.5, dMinIV: 0.5, dHover: 0.3, dIii: 0.2, dPlagal: 0.3, dVI: -0.1, dI7IV: 0.35, anchor: 0, clarity: 0.5, lib: 0.4 };
 const STRATS = {
   melody: { name: 'Singing top line', how: 'The top note carries a tune, so pick or strum so the high string comes through.' },
@@ -406,12 +411,13 @@ const STRATS = {
   anchor: { name: 'Anchored top strings', how: 'Keep the fingers on the top two strings still and let the bass and middle strings change under them.' }
 };
 function newState() { return { v: 1, W: {}, C: {}, strat: {}, shapes: {}, types: {}, trans: {}, fmean: {}, n: 0, log: [] }; }
-const wget = (st, k) => (W0[k] || 0) + ((st && st.W && st.W[k]) || 0);
-const cget = (st, k) => (C0[k] || 0) + ((st && st.C && st.C[k]) || 0);
+const fin = x => (typeof x === 'number' && isFinite(x)) ? x : 0;
+const wget = (st, k) => (W0[k] || 0) + fin(st && st.W && st.W[k]);
+const cget = (st, k) => (C0[k] || 0) + fin(st && st.C && st.C[k]);
 const typeKey = ch => ch.suf + '|' + (ch.rootPos ? 'r' : pc(ch.bass - ch.root));
 function chordScore(ch, st, extra) {
   let s = 0;
-  for (const k in C0) s += cget(st, k) * ch.f[k];
+  for (const k in C0) s += cget(st, k) * fin(ch.f[k]);
   if (extra) for (const k in extra) s += extra[k] * (ch.f[k] != null ? ch.f[k] : 0);
   if (st) {
     const m = st.shapes[ch.sig]; if (m) s += clamp(m, -3, 3) * 0.45;
@@ -478,6 +484,7 @@ function features(chs, st) {
   const cq = chs.map(c => chordScore(c, st));
   const sameBass = new Set(basses).size === 1;
   return {
+    func: clamp(harmony(labels, "any").v / 4, -1, 1.5),
     expect: clamp(mean(lp.map(x => (x + 3.5) / 2.5)), -1.2, 1),
     surp,
     novel: clamp(mean(s) / 4, 0, 1.5),
@@ -516,7 +523,7 @@ function features(chs, st) {
 function scoreLoop(chs, st, ov) {
   const f = features(chs, st);
   let s = 0;
-  for (const k in W0) s += (wget(st, k) + ((ov && ov[k]) || 0)) * f[k];
+  for (const k in W0) s += (wget(st, k) + ((ov && ov[k]) || 0)) * fin(f[k]);
   if (f.borrow > 1) s -= 5;
   return { s, f };
 }
@@ -723,7 +730,7 @@ function voice(plan, ctx, o) {
     else if (sp) { const f = pool.filter(c => c.rootPos); if (f.length >= 4) pool = f; }
     const cx = (o.chordBias && o.chordBias[i]) || o.chordAll || null;
     const specBonus = c => !sp ? 0 : sp.has.reduce((a, h) => a + (c.ivs.includes(h) ? 0.7 : -0.3), 0) + (sp.sus ? (c.third === 'none' ? 0.5 : -0.3) : (c.third === 'none' ? -0.4 : 0));
-    return pool.map(c => ({ c, s: chordScore(c, st, cx) + specBonus(c) })).sort((a, b) => b.s - a.s).slice(0, K);
+    return pool.map(c => ({ c, s: chordScore(c, st, cx) + specBonus(c) - (o.pen ? o.pen(c) : 0) })).sort((a, b) => b.s - a.s).slice(0, K);
   });
   if (cand.some(x => !x.length)) return [];
   let beam = cand[0].map(x => x.c ? { chs: [x.c], s: x.s } : { chs: [x], s: 0 });
@@ -876,6 +883,16 @@ function generate(ctx, o) {
   try { return generateIn(ctx, o, st, mood, count, len); } finally { ctx.avail = availAll; }
 }
 function generateIn(ctx, o, st, mood, count, len) {
+  /* what the last batches showed: shapes and chord orders seen recently cost points, so batches stop repeating */
+  st.recent = st.recent || { shapes: {}, plans: {} };
+  const RS = st.recent.shapes, RP = st.recent.plans;
+  const res = generateCore(ctx, o, st, mood, count, len, RS, RP);
+  for (const k in RS) { RS[k] *= 0.6; if (RS[k] < 0.1) delete RS[k]; }
+  for (const k in RP) { RP[k] *= 0.6; if (RP[k] < 0.1) delete RP[k]; }
+  res.forEach(x => { x.shapes.forEach(sh => { const c = ctx.all.find(q => q.shape === sh); const k = c ? c.sig : sh; RS[k] = (RS[k] || 0) + 1; }); RP[x.plan.join(' ')] = (RP[x.plan.join(' ')] || 0) + 1; });
+  return res;
+}
+function generateCore(ctx, o, st, mood, count, len, RS, RP) {
   const r = rnd(o.seed || (Date.now() & 0xffffffff));
   const M = MOODS[mood] || MOODS.any;
   const order = stratOrder(st, r).filter(k => o.allowBorrow || k !== 'colour');
@@ -894,11 +911,11 @@ function generateIn(ctx, o, st, mood, count, len) {
     else plans = samplePlans(r, mood, ctx.avail, st, 50, strat === 'colour', len);
     plans = plans.filter(p => !usedPlans.has(p.join(' ')));
     if (!plans.length) continue;
-    plans = plans.map(p => ({ p, v: planScore(p, st, mood) + r() * (strat === 'song' ? 2.5 : 0.6) })).sort((a, b) => b.v - a.v).slice(0, strat === 'schema' || strat === 'song' ? 6 : 8);
+    plans = plans.map(p => ({ p, v: planScore(p, st, mood) + r() * (strat === 'song' ? 2.5 : 1.2) - 3 * (RP[p.join(' ')] || 0) })).sort((a, b) => b.v - a.v).slice(0, strat === 'schema' || strat === 'song' ? 6 : 8);
     const ov = Object.assign({}, M.W, stratW(strat));
     let best = null;
     for (const { p } of plans) {
-      let opts = { strat, ov, chordAll: M.C };
+      let opts = { strat, ov, pen: c => (usedShapes.has(c.sig) ? 1.6 : 0) + 0.9 * Math.min(2, RS[c.sig] || 0), chordAll: strat === 'pedal' ? Object.assign({}, M.C, { rootpos: -0.7 }) : strat === 'walk' ? Object.assign({}, M.C, { rootpos: -0.4 }) : M.C };
       const src = srcOf && srcOf.get(p.join(' '));
       if (src) opts.spec = src.spec;
       if (strat === 'pedal') {
@@ -909,7 +926,8 @@ function generateIn(ctx, o, st, mood, count, len) {
       const v = voice(p, ctx, opts);
       for (const cand of v.slice(0, 12)) {
         const shared = cand.chs.filter(c => usedShapes.has(c.sig)).length;
-        const s = cand.s - shared * 0.9 + ((st.strat && st.strat[strat]) || 0) * 0.1;
+        const seen = cand.chs.reduce((a, c) => a + Math.min(2, RS[c.sig] || 0), 0);
+        const s = cand.s - shared * 2.5 - seen * 1.3 + ((st.strat && st.strat[strat]) || 0) * 0.1;
         if (!best || s > best.s) best = Object.assign({}, cand, { s, plan: p, strat, src: src ? src.src : null });
       }
     }
@@ -1359,10 +1377,11 @@ function describeChanges(a, b, ctx) {
 
 /* ---------- learning ---------- */
 const LR = 0.2;
-function bump(obj, k, d, lim) { obj[k] = clamp((obj[k] || 0) + d, -(lim || 2.5), lim || 2.5); }
+function bump(obj, k, d, lim) { if (!isFinite(d)) return; obj[k] = clamp(fin(obj[k]) + d, -(lim || 2.5), lim || 2.5); }
 function learnFeatures(st, f, sign, lr) {
   for (const k in W0) {
-    const m = st.fmean[k] != null ? st.fmean[k] : f[k];
+    if (!isFinite(f[k])) continue;
+    const m = isFinite(st.fmean[k]) ? st.fmean[k] : f[k];
     bump(st.W, k, lr * sign * (f[k] - m));
   }
 }
@@ -1370,7 +1389,7 @@ function observe(st, loop) {
   /* running mean of shown loops' features, the baseline for likes and dislikes */
   st.n = (st.n || 0) + 1;
   const a = Math.max(0.05, 1 / st.n);
-  for (const k in loop.f) st.fmean[k] = st.fmean[k] == null ? loop.f[k] : st.fmean[k] * (1 - a) + loop.f[k] * a;
+  for (const k in loop.f) { if (!isFinite(loop.f[k])) continue; st.fmean[k] = !isFinite(st.fmean[k]) ? loop.f[k] : st.fmean[k] * (1 - a) + loop.f[k] * a; }
 }
 function learnVerdict(ctx, loop, sign, strength) {
   const st = ctx.st, s = sign * (strength || 1);
@@ -1505,6 +1524,11 @@ function relearn(st, sources, progress) {
   return { st: fresh, counts: n };
 }
 function chordNames(ctx, loop) { return loop.shapes.map(x => { const c = chordFromShape(ctx, x); return c ? c.name : ''; }); }
+/* older versions could store NaN after a feature was added; clear those */
+function cleanState(st) {
+  ['W', 'C', 'fmean', 'strat', 'shapes', 'types', 'trans'].forEach(g => { const o = st[g] || {}; for (const k in o) if (!isFinite(o[k])) delete o[k]; });
+  return st;
+}
 function logEv(st, e) { st.log = st.log || []; st.log.push(e); if (st.log.length > 250) st.log.splice(0, st.log.length - 250); }
 
 /* plain-language summary of what changed from the starting weights */
@@ -1531,7 +1555,7 @@ function summary(st) {
 
 const API = {
   displayLabel, pc, NAMES, noteName, keyLabel, guessKey, frameTonic, identify, enumerate, context, generate, revise, parseCritique, heardText,
-  learnVerdict, learnCritique, learnEdit, relearn, keyOfShapes, keyFromText, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
+  learnVerdict, learnCritique, learnEdit, relearn, cleanState, keyOfShapes, keyFromText, observe, newState, summary, chordFromShape, features, scoreLoop, explain, STRATS, MOODS, LABEL_PLAIN,
   W0, C0, shapeText, parseShape, describeChanges, _internal: { tp, surprisal, CORPUS, TRANS: () => TRANS, voice, planScore, samplePlans }
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else window.GEngine = API;

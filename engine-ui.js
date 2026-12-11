@@ -13,6 +13,7 @@ function eng() {
   const s = LIB.settings;
   if (!s.engine) s.engine = { st: E.newState(), prefs: {}, cur: {} };
   if (!s.engine.st) s.engine.st = E.newState();
+  if (!s.engine.cleaned) { E.cleanState(s.engine.st); s.engine.cleaned = 1; }
   s.engine.prefs = s.engine.prefs || {}; s.engine.cur = s.engine.cur || {};
   return s.engine;
 }
